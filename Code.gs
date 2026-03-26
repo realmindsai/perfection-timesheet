@@ -135,9 +135,7 @@ function doGet(e) {
   }
 
   if (action === "getPayPeriod") {
-    var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var settingsSheet = ensureSettingsSheet(ss);
-    var cycleStart = new Date(settingsSheet.getRange("B1").getValue());
+    var cycleStart = getCycleStart();
     var offset = parseInt(e.parameter.offset || "0", 10) || 0;
 
     // Normalize to midnight local time so DST shifts don't skew day count
@@ -710,9 +708,8 @@ function updatePaySummary(ss) {
  * applies corrections, and calculates totals.
  */
 function updateFortnightSummary(ss) {
+  const cycleStart = getCycleStart();
   const settingsSheet = ensureSettingsSheet(ss);
-  const cycleStartRaw = settingsSheet.getRange("B1").getValue();
-  const cycleStart = new Date(cycleStartRaw);
   const hrPremium = settingsSheet.getRange("B3").getValue() || 10;
 
   const responses = ss.getSheetByName(SHEET_NAME);
@@ -1140,6 +1137,111 @@ function clearDraftFromSheet(formData) {
   return ContentService
     .createTextOutput(JSON.stringify({ success: true }))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+// ---------------------------------------------------------------------------
+// Resilient settings (Script Properties survive sheet deletion)
+// ---------------------------------------------------------------------------
+
+/**
+ * Gets the fortnight cycle start date.
+ * Reads from Sheet first, falls back to Script Properties if sheet is missing.
+ * Always syncs to Script Properties so they stay current.
+ */
+function getCycleStart() {
+  var props = PropertiesService.getScriptProperties();
+
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var settingsSheet = ensureSettingsSheet(ss);
+    var val = settingsSheet.getRange("B1").getValue();
+    if (val) {
+      var d = new Date(val);
+      // Sync to Script Properties as backup
+      props.setProperty("cycleStart", Utilities.formatDate(d, Session.getScriptTimeZone(), "yyyy-MM-dd"));
+      return d;
+    }
+  } catch(e) {
+    // Sheet may be inaccessible — fall through to backup
+  }
+
+  // Fallback: read from Script Properties
+  var backup = props.getProperty("cycleStart");
+  if (backup) return new Date(backup + "T00:00:00");
+
+  // Last resort hardcoded fallback
+  return new Date("2026-03-13T00:00:00");
+}
+
+// ---------------------------------------------------------------------------
+// Automated backup
+// ---------------------------------------------------------------------------
+
+/**
+ * Copies all submission data to a backup spreadsheet.
+ * Run manually or set up a daily time-driven trigger:
+ *   Triggers → Add Trigger → dailyBackup → Time-driven → Day timer → 2am-3am
+ */
+function dailyBackup() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var props = PropertiesService.getScriptProperties();
+
+  // Get or create backup spreadsheet
+  var backupId = props.getProperty("backupSheetId");
+  var backup;
+
+  if (backupId) {
+    try { backup = SpreadsheetApp.openById(backupId); } catch(e) { backup = null; }
+  }
+
+  if (!backup) {
+    backup = SpreadsheetApp.create("Perfection Timesheets BACKUP — " + ss.getName());
+    props.setProperty("backupSheetId", backup.getId());
+    // Move to same folder as source
+    var sourceFile = DriveApp.getFileById(ss.getId());
+    var folders = sourceFile.getParents();
+    if (folders.hasNext()) {
+      var folder = folders.next();
+      DriveApp.getFileById(backup.getId()).moveTo(folder);
+    }
+  }
+
+  // Copy each important sheet
+  var sheetsToCopy = [SHEET_NAME, STAFF_SHEET, SETTINGS_SHEET, SUMMARY_SHEET, FORTNIGHT_SHEET];
+  for (var i = 0; i < sheetsToCopy.length; i++) {
+    var source = ss.getSheetByName(sheetsToCopy[i]);
+    if (!source) continue;
+
+    var target = backup.getSheetByName(sheetsToCopy[i]);
+    if (target) {
+      target.clearContents();
+      target.clearFormats();
+    } else {
+      target = backup.insertSheet(sheetsToCopy[i]);
+    }
+
+    var data = source.getDataRange();
+    if (data.getNumRows() > 0) {
+      target.getRange(1, 1, data.getNumRows(), data.getNumColumns()).setValues(data.getValues());
+    }
+  }
+
+  // Timestamp the backup
+  var logSheet = backup.getSheetByName("Backup Log");
+  if (!logSheet) {
+    logSheet = backup.insertSheet("Backup Log");
+    logSheet.getRange("A1").setValue("Timestamp").setFontWeight("bold");
+    logSheet.getRange("B1").setValue("Rows Backed Up").setFontWeight("bold");
+  }
+  var responses = ss.getSheetByName(SHEET_NAME);
+  var rowCount = responses ? responses.getLastRow() - 1 : 0;
+  logSheet.appendRow([new Date(), rowCount]);
+
+  // Clean up default Sheet1 if it exists
+  var sheet1 = backup.getSheetByName("Sheet1");
+  if (sheet1 && backup.getSheets().length > 1) {
+    try { backup.deleteSheet(sheet1); } catch(e) {}
+  }
 }
 
 // ---------------------------------------------------------------------------
