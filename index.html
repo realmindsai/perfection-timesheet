@@ -983,7 +983,12 @@
     currentOffset = offset;
     document.getElementById("fortnightLabel").innerHTML = "Loading...";
 
-    fetch(SCRIPT_URL + "?action=getPayPeriod&offset=" + offset)
+    // Pass email so server bundles drafts in the same response (1 call instead of 3)
+    var email = getStaffName().toLowerCase().trim();
+    var url = SCRIPT_URL + "?action=getPayPeriod&offset=" + offset;
+    if (email) url += "&email=" + encodeURIComponent(email);
+
+    fetch(url)
       .then(function(resp) { return resp.json(); })
       .then(function(data) {
         if (data.success) {
@@ -1044,11 +1049,26 @@
     updateDayDates("w1", data.week1Ending);
     updateDayDates("w2", data.week2Ending);
 
-    // Load drafts for both weeks
+    // Load drafts: try localStorage first, then bundled server drafts, then separate fetch
     var localW1 = loadDraft("w1");
-    if (!localW1) loadDraftFromServer("w1");
+    if (!localW1) {
+      if (data.drafts && data.drafts.w1) {
+        applyDraft("w1", data.drafts.w1);
+        try { localStorage.setItem(getDraftKey(getStaffName(), data.week1Ending, "w1"), JSON.stringify(data.drafts.w1)); } catch(e) {}
+        showDraftStatus("Hours restored");
+      } else {
+        loadDraftFromServer("w1");
+      }
+    }
     var localW2 = loadDraft("w2");
-    if (!localW2) loadDraftFromServer("w2");
+    if (!localW2) {
+      if (data.drafts && data.drafts.w2) {
+        applyDraft("w2", data.drafts.w2);
+        try { localStorage.setItem(getDraftKey(getStaffName(), data.week2Ending, "w2"), JSON.stringify(data.drafts.w2)); } catch(e) {}
+      } else {
+        loadDraftFromServer("w2");
+      }
+    }
   }
 
   function updateDayDates(prefix, weekEndingStr) {

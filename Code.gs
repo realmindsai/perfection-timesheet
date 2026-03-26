@@ -159,14 +159,28 @@ function doGet(e) {
 
     var tz = Session.getScriptTimeZone();
     var fmt = "yyyy-MM-dd";
+    var w1EndStr = Utilities.formatDate(w1End, tz, fmt);
+    var w2EndStr = Utilities.formatDate(w2End, tz, fmt);
+
+    // Bundle drafts if email provided (saves 2 extra API calls)
+    var drafts = null;
+    var email = (e.parameter.email || "").toLowerCase().trim();
+    if (email) {
+      drafts = {
+        w1: loadDraftFromSheet(email, w1EndStr, "w1"),
+        w2: loadDraftFromSheet(email, w2EndStr, "w2")
+      };
+    }
+
     return ContentService
       .createTextOutput(JSON.stringify({
         success: true,
         cycleStart: Utilities.formatDate(cycleStart, tz, fmt),
         fortnightStart: Utilities.formatDate(fnStart, tz, fmt),
         fortnightEnd: Utilities.formatDate(fnEnd, tz, fmt),
-        week1Ending: Utilities.formatDate(w1End, tz, fmt),
-        week2Ending: Utilities.formatDate(w2End, tz, fmt)
+        week1Ending: w1EndStr,
+        week2Ending: w2EndStr,
+        drafts: drafts
       }))
       .setMimeType(ContentService.MimeType.JSON);
   }
