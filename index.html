@@ -127,6 +127,7 @@
     }
     .day-header:active { background: var(--grey); }
     .day-name { font-size: 15px; font-weight: 600; color: var(--purple); }
+    .day-date { font-size: 12px; color: var(--grey-mid); margin-left: 6px; font-weight: 400; }
     .day-summary { font-size: 13px; color: var(--grey-mid); }
     .day-body { padding: 0 16px 16px; display: none; }
     .day-body.open { display: block; }
@@ -214,30 +215,50 @@
       color: var(--orange);
       font-weight: 600;
     }
-    /* ── Week 2 toggle ── */
-    .week2-toggle {
-      background: var(--purple-light);
+
+    /* ── Fortnight navigation ── */
+    .fortnight-nav {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      background: var(--purple);
+      color: white;
       border-radius: var(--radius);
       padding: 14px 16px;
       margin-bottom: 12px;
-      text-align: center;
-      cursor: pointer;
-      font-size: 15px;
-      font-weight: 600;
-      color: var(--purple);
-      user-select: none;
-      -webkit-user-select: none;
       box-shadow: 0 1px 3px rgba(0,0,0,0.08);
     }
-    .week2-toggle:active { background: #D9CCE8; }
-
-    .week2-wrapper {
-      display: none;
+    .fortnight-nav button {
+      background: rgba(255,255,255,0.2);
+      border: none;
+      color: white;
+      font-size: 18px;
+      font-weight: 700;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
-    .week2-wrapper.open { display: block; }
-    .week2-wrapper .section { background: var(--week2-bg); }
-    .week2-wrapper .day-card { background: var(--week2-bg); }
-    .week2-wrapper .total-card { background: #E0D4EE; }
+    .fortnight-nav button:active { background: rgba(255,255,255,0.35); }
+    .fortnight-label { font-size: 14px; font-weight: 600; text-align: center; line-height: 1.3; }
+    .fortnight-label .fn-dates { font-size: 13px; font-weight: 400; opacity: 0.85; }
+    .fortnight-badge {
+      display: inline-block;
+      font-size: 10px;
+      background: rgba(255,255,255,0.25);
+      border-radius: 4px;
+      padding: 2px 6px;
+      margin-top: 4px;
+    }
+
+    /* ── Week 2 styling ── */
+    .week2-section .section { background: var(--week2-bg); }
+    .week2-section .day-card { background: var(--week2-bg); }
+    .week2-section .total-card { background: #E0D4EE; }
 
     /* ── Correction section ── */
     .correction-section {
@@ -419,18 +440,21 @@
         </div>
       </div>
 
-      <div class="section-title">Week 1</div>
-      <div class="section">
-        <div class="field">
-          <label for="weekEnding">Week Ending (Thursday)</label>
-          <input type="date" id="weekEnding" required onchange="onWeekEndingChange()">
-        </div>
+      <!-- Hidden inputs for week ending values (computed from pay period) -->
+      <input type="hidden" id="weekEnding">
+      <input type="hidden" id="w2_weekEnding">
+
+      <!-- Fortnight navigation -->
+      <div class="fortnight-nav" id="fortnightNav">
+        <button onclick="navigateFortnight(-1)" title="Previous fortnight">&larr;</button>
+        <div class="fortnight-label" id="fortnightLabel">Loading pay period...</div>
+        <button onclick="navigateFortnight(1)" title="Next fortnight">&rarr;</button>
       </div>
 
-      <!-- Week 1 Day Cards -->
+      <!-- Week 1 -->
+      <div class="section-title" id="w1_title">Week 1</div>
       <div id="w1_dayCards"></div>
 
-      <!-- Week 1 Extras: High Risk + Estimate -->
       <div class="section" id="w1_extrasSection">
         <div class="extras-row">
           <div class="high-risk-field">
@@ -440,7 +464,6 @@
         </div>
       </div>
 
-      <!-- Week 1 Totals -->
       <div class="section" id="w1_totalsSection" style="display:none;">
         <div class="section-title">Week 1 Totals</div>
         <div class="totals-grid">
@@ -463,24 +486,11 @@
         </div>
       </div>
 
-      <!-- Add Week 2 Toggle -->
-      <div class="week2-toggle" id="week2Toggle" onclick="toggleWeek2()">
-        &#65291; Add Second Week
-      </div>
-
-      <!-- Week 2 Wrapper -->
-      <div class="week2-wrapper" id="week2Wrapper">
-        <div class="section-title">Week 2</div>
-        <div class="section">
-          <div class="field">
-            <label for="w2_weekEnding">Week Ending (Thursday)</label>
-            <input type="date" id="w2_weekEnding">
-          </div>
-        </div>
-
+      <!-- Week 2 (always visible) -->
+      <div class="week2-section">
+        <div class="section-title" id="w2_title">Week 2</div>
         <div id="w2_dayCards"></div>
 
-        <!-- Week 2 Extras: High Risk + Estimate -->
         <div class="section" style="background: var(--week2-bg);">
           <div class="extras-row">
             <div class="high-risk-field">
@@ -490,7 +500,6 @@
           </div>
         </div>
 
-        <!-- Week 2 Totals -->
         <div class="section" id="w2_totalsSection" style="display:none; background: var(--week2-bg);">
           <div class="section-title">Week 2 Totals</div>
           <div class="totals-grid">
@@ -523,7 +532,7 @@
         <div class="correction-fields" id="correctionFields">
           <div class="field">
             <label for="corrWeekEnding">Week ending to correct</label>
-            <input type="date" id="corrWeekEnding" onchange="this.value = this.value ? snapToThursday(this.value) : ''">
+            <input type="date" id="corrWeekEnding">
           </div>
           <div class="field">
             <label for="corrDay">Day to correct</label>
@@ -580,7 +589,7 @@
         <dl id="draftDetails"></dl>
       </div>
       <p style="font-size:13px;color:#666;margin-top:12px;line-height:1.5;">
-        Your hours are saved on this device. When you come back, enter your email and tap <strong>Start Timesheet</strong> — your entries will be restored automatically.
+        Your hours are saved. When you come back, enter your email and tap <strong>Start Timesheet</strong> — your entries will be restored automatically.
       </p>
       <button class="another-btn" onclick="returnFromDraft()">Back to Timesheet</button>
     </div>
@@ -594,8 +603,8 @@
           <span class="pr-value" id="prevName"></span>
         </div>
         <div class="preview-row">
-          <span class="pr-label">Week 1 Ending</span>
-          <span class="pr-value" id="prevWeek"></span>
+          <span class="pr-label">Pay Period</span>
+          <span class="pr-value" id="prevPeriod"></span>
         </div>
       </div>
 
@@ -623,14 +632,7 @@
         </div>
       </div>
 
-      <!-- Week 2 preview (hidden unless week 2 active) -->
-      <div id="prevW2Section" style="display:none;">
-        <div class="preview-card">
-          <div class="preview-row">
-            <span class="pr-label">Week 2 Ending</span>
-            <span class="pr-value" id="prevW2Week"></span>
-          </div>
-        </div>
+      <div id="prevW2Section">
         <div class="preview-card" id="prevW2Days"></div>
         <div class="preview-card" id="prevW2Totals">
           <h3>Week 2 Totals</h3>
@@ -693,7 +695,10 @@
 
 
 <script>
-  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwSDR1H2vsaBJSOKD-sFUgXa8mNXwRDdNCXKJa6MKAFQ_FlRFB_0yFhm31T4JHDD3FQ/exec";
+  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycby3vzPrqvkRMG6FflQQGZOBwdJ2eXs1WQzg_7jU_42pBQTJ-3Stjr072fBjRd3UDN-t/exec";
+
+  // Fallback cycle start (from Settings sheet) in case API fails
+  const FALLBACK_CYCLE_START = "2026-03-13";
 
   const DAYS = [
     { key: "fri", name: "Friday" },
@@ -704,6 +709,9 @@
     { key: "wed", name: "Wednesday" },
     { key: "thu", name: "Thursday" }
   ];
+
+  // Offset from Thursday (weekEnding) to each day of the Fri-Thu cycle
+  const DAY_OFFSETS = { fri: -6, sat: -5, sun: -4, mon: -3, tue: -2, wed: -1, thu: 0 };
 
   const HOURS = [];
   for (let h = 4; h <= 23; h++) {
@@ -718,13 +726,20 @@
     { value: "45", label: "45" }
   ];
 
-  let week2Active = false;
+  // Format a Date as YYYY-MM-DD using LOCAL time (not UTC)
+  function localDateStr(d) {
+    var y = d.getFullYear();
+    var m = String(d.getMonth() + 1).padStart(2, "0");
+    var day = String(d.getDate()).padStart(2, "0");
+    return y + "-" + m + "-" + day;
+  }
+
+  // ── Pay period state ──
+  let currentOffset = 0;
+  let payPeriod = null;
   let submitTimedOut = false;
 
   // ── Draft storage (localStorage) ──
-  // Saves each day's hours as they're entered so staff can fill in daily
-  // and submit at end of period. Keyed by staff name + week ending.
-
   function getDraftKey(staffName, weekEnding, prefix) {
     return "perfection_draft_" + staffName + "_" + weekEnding + "_" + prefix;
   }
@@ -735,22 +750,13 @@
     var weekEnding = document.getElementById(weekEndingId).value;
     if (!staffName || !weekEnding) return;
 
-    var draft = {};
-    DAYS.forEach(function(day) {
-      draft[day.key] = {
-        startH: document.getElementById(prefix + "_" + day.key + "StartH").value,
-        startM: document.getElementById(prefix + "_" + day.key + "StartM").value,
-        endH: document.getElementById(prefix + "_" + day.key + "EndH").value,
-        endM: document.getElementById(prefix + "_" + day.key + "EndM").value,
-        notes: document.getElementById(prefix + "_" + day.key + "Notes").value
-      };
-    });
-    draft.highRiskHours = document.getElementById(prefix + "_highRiskHours").value;
+    var draft = collectDraftData(prefix);
 
     try {
       localStorage.setItem(getDraftKey(staffName, weekEnding, prefix), JSON.stringify(draft));
       showDraftStatus("Draft saved");
     } catch(e) {}
+    debouncedServerSave(prefix);
   }
 
   function loadDraft(prefix) {
@@ -765,18 +771,7 @@
     if (!raw) return false;
 
     var draft = JSON.parse(raw);
-    DAYS.forEach(function(day) {
-      var d = draft[day.key];
-      if (!d) return;
-      document.getElementById(prefix + "_" + day.key + "StartH").value = d.startH || "";
-      document.getElementById(prefix + "_" + day.key + "StartM").value = d.startM || "";
-      document.getElementById(prefix + "_" + day.key + "EndH").value = d.endH || "";
-      document.getElementById(prefix + "_" + day.key + "EndM").value = d.endM || "";
-      document.getElementById(prefix + "_" + day.key + "Notes").value = d.notes || "";
-      calcDay(prefix, day.key);
-    });
-    if (draft.highRiskHours) document.getElementById(prefix + "_highRiskHours").value = draft.highRiskHours;
-
+    applyDraft(prefix, draft);
     showDraftStatus("Draft loaded");
     return true;
   }
@@ -797,41 +792,179 @@
     setTimeout(function() { el.style.opacity = "0"; }, 2000);
   }
 
-  // Save Draft button — saves and shows summary
-  function showDraftSaved() {
-    saveDraft("w1");
-    if (week2Active) saveDraft("w2");
+  // ── Server-side draft persistence ──
+  var _draftSaveTimer = null;
 
-    // Build summary of what's saved
-    var html = "";
-    var weekEnding = document.getElementById("weekEnding").value;
-    if (weekEnding) {
-      html += "<dt>Week Ending</dt><dd>" + fmtDate(weekEnding) + "</dd>";
-    }
-
-    var daysWithHours = [];
-    var totalOrd = 0;
-    var totalOT = 0;
+  function collectDraftData(prefix) {
+    var draft = {};
     DAYS.forEach(function(day) {
-      var start = getTime("w1", day.key, "Start");
-      var end = getTime("w1", day.key, "End");
-      if (start && end) {
-        daysWithHours.push(day.name);
-        var ordEl = document.getElementById("w1_" + day.key + "_ordinary");
-        var otEl = document.getElementById("w1_" + day.key + "_overtime");
-        if (ordEl) totalOrd += parseFloat(ordEl.textContent) || 0;
-        if (otEl) totalOT += parseFloat(otEl.textContent) || 0;
-      }
+      draft[day.key] = {
+        startH: document.getElementById(prefix + "_" + day.key + "StartH").value,
+        startM: document.getElementById(prefix + "_" + day.key + "StartM").value,
+        endH: document.getElementById(prefix + "_" + day.key + "EndH").value,
+        endM: document.getElementById(prefix + "_" + day.key + "EndM").value,
+        notes: document.getElementById(prefix + "_" + day.key + "Notes").value
+      };
+    });
+    draft.highRiskHours = document.getElementById(prefix + "_highRiskHours").value;
+    return draft;
+  }
+
+  function saveDraftToServer(prefix) {
+    var email = getStaffName().toLowerCase().trim();
+    var weekEndingId = prefix === "w1" ? "weekEnding" : "w2_weekEnding";
+    var weekEnding = document.getElementById(weekEndingId).value;
+    if (!email || !weekEnding) return;
+
+    var payload = JSON.stringify({
+      action: "saveDraft",
+      email: email,
+      weekEnding: weekEnding,
+      prefix: prefix,
+      draft: collectDraftData(prefix)
     });
 
-    if (daysWithHours.length > 0) {
-      html += "<dt>Days Entered</dt><dd>" + daysWithHours.join(", ") + "</dd>";
-      html += "<dt>Ordinary Hours</dt><dd>" + totalOrd.toFixed(2) + " hrs</dd>";
-      if (totalOT > 0) {
-        html += "<dt>Overtime Hours</dt><dd>" + totalOT.toFixed(2) + " hrs</dd>";
+    fetch(SCRIPT_URL, {
+      method: "POST",
+      body: payload,
+      redirect: "follow"
+    }).catch(function() {
+      fetch(SCRIPT_URL, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "text/plain" },
+        body: payload
+      }).catch(function() {});
+    });
+  }
+
+  function debouncedServerSave(prefix) {
+    clearTimeout(_draftSaveTimer);
+    _draftSaveTimer = setTimeout(function() {
+      saveDraftToServer(prefix);
+    }, 5000);
+  }
+
+  function loadDraftFromServer(prefix) {
+    var email = getStaffName().toLowerCase().trim();
+    var weekEndingId = prefix === "w1" ? "weekEnding" : "w2_weekEnding";
+    var weekEnding = document.getElementById(weekEndingId).value;
+    if (!email || !weekEnding) return;
+
+    var url = SCRIPT_URL +
+      "?action=loadDraft" +
+      "&email=" + encodeURIComponent(email) +
+      "&weekEnding=" + encodeURIComponent(weekEnding) +
+      "&prefix=" + encodeURIComponent(prefix);
+
+    fetch(url)
+      .then(function(resp) { return resp.json(); })
+      .then(function(data) {
+        if (data.success && data.draft) {
+          applyDraft(prefix, data.draft);
+          var staffName = getStaffName();
+          try {
+            localStorage.setItem(getDraftKey(staffName, weekEnding, prefix), JSON.stringify(data.draft));
+          } catch(e) {}
+          showDraftStatus("Hours restored from server");
+        }
+      })
+      .catch(function() {});
+  }
+
+  function applyDraft(prefix, draft) {
+    DAYS.forEach(function(day) {
+      var d = draft[day.key];
+      if (!d) return;
+      document.getElementById(prefix + "_" + day.key + "StartH").value = d.startH || "";
+      document.getElementById(prefix + "_" + day.key + "StartM").value = d.startM || "";
+      document.getElementById(prefix + "_" + day.key + "EndH").value = d.endH || "";
+      document.getElementById(prefix + "_" + day.key + "EndM").value = d.endM || "";
+      document.getElementById(prefix + "_" + day.key + "Notes").value = d.notes || "";
+      calcDay(prefix, day.key);
+    });
+    if (draft.highRiskHours) document.getElementById(prefix + "_highRiskHours").value = draft.highRiskHours;
+  }
+
+  function clearServerDraft(prefix) {
+    var email = getStaffName().toLowerCase().trim();
+    var weekEndingId = prefix === "w1" ? "weekEnding" : "w2_weekEnding";
+    var weekEnding = document.getElementById(weekEndingId).value;
+    if (!email || !weekEnding) return;
+
+    var payload = JSON.stringify({
+      action: "clearDraft",
+      email: email,
+      weekEnding: weekEnding,
+      prefix: prefix
+    });
+
+    fetch(SCRIPT_URL, {
+      method: "POST",
+      body: payload,
+      redirect: "follow"
+    }).catch(function() {
+      fetch(SCRIPT_URL, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "text/plain" },
+        body: payload
+      }).catch(function() {});
+    });
+  }
+
+  // Flush pending drafts when the page is being hidden (tab switch, app close)
+  document.addEventListener("visibilitychange", function() {
+    if (document.visibilityState === "hidden" && getStaffName()) {
+      var w1End = document.getElementById("weekEnding").value;
+      var w2End = document.getElementById("w2_weekEnding").value;
+      var email = getStaffName().toLowerCase().trim();
+      if (w1End && navigator.sendBeacon) {
+        navigator.sendBeacon(SCRIPT_URL, JSON.stringify({
+          action: "saveDraft", email: email, weekEnding: w1End, prefix: "w1",
+          draft: collectDraftData("w1")
+        }));
       }
+      if (w2End && navigator.sendBeacon) {
+        navigator.sendBeacon(SCRIPT_URL, JSON.stringify({
+          action: "saveDraft", email: email, weekEnding: w2End, prefix: "w2",
+          draft: collectDraftData("w2")
+        }));
+      }
+    }
+  });
+
+  // Save Draft button
+  function showDraftSaved() {
+    saveDraft("w1");
+    saveDraft("w2");
+    saveDraftToServer("w1");
+    saveDraftToServer("w2");
+
+    var html = "";
+    if (payPeriod) {
+      html += "<dt>Pay Period</dt><dd>" + fmtDate(payPeriod.fortnightStart) + " — " + fmtDate(payPeriod.fortnightEnd) + "</dd>";
+    }
+
+    var totalOrd = 0, totalOT = 0;
+    ["w1", "w2"].forEach(function(prefix) {
+      DAYS.forEach(function(day) {
+        var start = getTime(prefix, day.key, "Start");
+        var end = getTime(prefix, day.key, "End");
+        if (start && end) {
+          var ordEl = document.getElementById(prefix + "_" + day.key + "_ordinary");
+          var otEl = document.getElementById(prefix + "_" + day.key + "_overtime");
+          if (ordEl) totalOrd += parseFloat(ordEl.textContent) || 0;
+          if (otEl) totalOT += parseFloat(otEl.textContent) || 0;
+        }
+      });
+    });
+
+    if (totalOrd > 0 || totalOT > 0) {
+      html += "<dt>Ordinary Hours</dt><dd>" + totalOrd.toFixed(2) + " hrs</dd>";
+      if (totalOT > 0) html += "<dt>Overtime Hours</dt><dd>" + totalOT.toFixed(2) + " hrs</dd>";
     } else {
-      html += "<dt>Days Entered</dt><dd>None yet</dd>";
+      html += "<dt>Hours Entered</dt><dd>None yet</dd>";
     }
 
     document.getElementById("draftDetails").innerHTML = html;
@@ -844,7 +977,116 @@
     document.getElementById("formView").style.display = "block";
   }
 
-  // Start Timesheet: validate email, show the form
+  // ── Pay period management ──
+
+  function fetchPayPeriod(offset) {
+    currentOffset = offset;
+    document.getElementById("fortnightLabel").innerHTML = "Loading...";
+
+    fetch(SCRIPT_URL + "?action=getPayPeriod&offset=" + offset)
+      .then(function(resp) { return resp.json(); })
+      .then(function(data) {
+        if (data.success) {
+          applyPayPeriod(data);
+        } else {
+          applyPayPeriodFallback(offset);
+        }
+      })
+      .catch(function() {
+        applyPayPeriodFallback(offset);
+      });
+  }
+
+  function applyPayPeriodFallback(offset) {
+    // Client-side fallback using hardcoded cycle start
+    var cycleStart = new Date(FALLBACK_CYCLE_START + "T00:00:00");
+    var today = new Date();
+    var todayMid = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    var cycleMid = new Date(cycleStart.getFullYear(), cycleStart.getMonth(), cycleStart.getDate());
+    var daysSince = Math.round((todayMid - cycleMid) / 86400000);
+    var bucket = Math.floor(daysSince / 14) + offset;
+
+    var fnStart = new Date(cycleMid);
+    fnStart.setDate(fnStart.getDate() + bucket * 14);
+    var w1End = new Date(fnStart);
+    w1End.setDate(w1End.getDate() + 6);
+    var fnEnd = new Date(fnStart);
+    fnEnd.setDate(fnEnd.getDate() + 13);
+
+    applyPayPeriod({
+      fortnightStart: localDateStr(fnStart),
+      fortnightEnd: localDateStr(fnEnd),
+      week1Ending: localDateStr(w1End),
+      week2Ending: localDateStr(fnEnd)
+    });
+  }
+
+  function applyPayPeriod(data) {
+    payPeriod = data;
+
+    // Set hidden weekEnding values
+    document.getElementById("weekEnding").value = data.week1Ending;
+    document.getElementById("w2_weekEnding").value = data.week2Ending;
+
+    // Update fortnight label
+    var label = fmtDateShort(data.fortnightStart) + " — " + fmtDateShort(data.fortnightEnd);
+    var badge = currentOffset === 0 ? '<span class="fortnight-badge">CURRENT</span>' :
+                currentOffset < 0 ? '<span class="fortnight-badge">PAST</span>' :
+                '<span class="fortnight-badge">FUTURE</span>';
+    document.getElementById("fortnightLabel").innerHTML =
+      'Pay Period<br><span class="fn-dates">' + label + '</span><br>' + badge;
+
+    // Update week titles with date ranges
+    document.getElementById("w1_title").textContent = "Week 1 — " + fmtDateShort(data.fortnightStart) + " to " + fmtDateShort(data.week1Ending);
+    document.getElementById("w2_title").textContent = "Week 2 — " + fmtDateRange2(data.week1Ending, data.week2Ending);
+
+    // Update day card date labels
+    updateDayDates("w1", data.week1Ending);
+    updateDayDates("w2", data.week2Ending);
+
+    // Load drafts for both weeks
+    var localW1 = loadDraft("w1");
+    if (!localW1) loadDraftFromServer("w1");
+    var localW2 = loadDraft("w2");
+    if (!localW2) loadDraftFromServer("w2");
+  }
+
+  function updateDayDates(prefix, weekEndingStr) {
+    var weekEnding = new Date(weekEndingStr + "T00:00:00");
+    DAYS.forEach(function(day) {
+      var d = new Date(weekEnding);
+      d.setDate(d.getDate() + DAY_OFFSETS[day.key]);
+      var dateEl = document.getElementById(prefix + "_date-" + day.key);
+      if (dateEl) {
+        dateEl.textContent = d.getDate() + " " + d.toLocaleDateString("en-AU", { month: "short" });
+      }
+    });
+  }
+
+  function fmtDateRange2(w1EndStr, w2EndStr) {
+    // Week 2 starts the day after week 1 ends
+    var w1End = new Date(w1EndStr + "T00:00:00");
+    var w2Start = new Date(w1End);
+    w2Start.setDate(w2Start.getDate() + 1);
+    return fmtDateShort(localDateStr(w2Start)) + " to " + fmtDateShort(w2EndStr);
+  }
+
+  function navigateFortnight(direction) {
+    // Save current drafts before navigating
+    saveDraft("w1");
+    saveDraft("w2");
+    saveDraftToServer("w1");
+    saveDraftToServer("w2");
+
+    // Clear both weeks
+    clearWeekData("w1");
+    clearWeekData("w2");
+
+    // Fetch new period
+    fetchPayPeriod(currentOffset + direction);
+  }
+
+  // ── Start Timesheet: validate email, show the form ──
   function startTimesheet() {
     var email = document.getElementById("staffEmail").value.trim();
     if (!email || !email.includes("@")) {
@@ -855,7 +1097,12 @@
     document.getElementById("loggedInSection").style.display = "block";
     document.getElementById("staffEmailDisplay").textContent = email;
     document.getElementById("timesheetBody").style.display = "block";
-    onStaffOrWeekChange();
+
+    // Save email for next visit
+    try { localStorage.setItem("perfection_email", email); } catch(e) {}
+
+    // Fetch and display the active pay period (which also loads drafts)
+    fetchPayPeriod(0);
   }
 
   // Change email: go back to the gate
@@ -864,12 +1111,6 @@
     document.getElementById("loggedInSection").style.display = "none";
     document.getElementById("emailGateSection").style.display = "block";
     document.getElementById("staffEmail").focus();
-  }
-
-  // Try to load draft when staff name or week ending changes
-  function onStaffOrWeekChange() {
-    loadDraft("w1");
-    if (week2Active) loadDraft("w2");
   }
 
   // ── Utility ──
@@ -890,45 +1131,57 @@
     return html;
   }
 
-  function fmtTime(h, m) {
-    var ampm = h < 12 ? "am" : "pm";
-    var dh = h === 0 ? 12 : h <= 12 ? h : h - 12;
-    return dh + ":" + String(m).padStart(2, "0") + ampm;
-  }
-
   function fmtDate(dateStr) {
     var d = new Date(dateStr + "T00:00:00");
     return d.toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
   }
 
-  // ── Day cards (prefix-aware) ──
+  function fmtDateShort(dateStr) {
+    var d = new Date(dateStr + "T00:00:00");
+    return d.toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
+  }
+
+  function fmtTime(timeStr) {
+    if (!timeStr) return "";
+    var parts = timeStr.split(":");
+    var h = parseInt(parts[0], 10);
+    var m = parts[1];
+    var ampm = h < 12 ? "am" : "pm";
+    var display = h === 0 ? 12 : h <= 12 ? h : h - 12;
+    return display + ":" + m + ampm;
+  }
+
+  // ── Day card building ──
 
   function buildDayCards(prefix, containerId) {
     var container = document.getElementById(containerId);
-    DAYS.forEach(function(day, i) {
+    container.innerHTML = "";
+    DAYS.forEach(function(day) {
       var card = document.createElement("div");
       card.className = "day-card";
       card.id = prefix + "_card-" + day.key;
-
-      var startHr = buildTimeSelect(prefix + "_" + day.key + "StartH", HOURS, "Hr");
-      var startMn = buildTimeSelect(prefix + "_" + day.key + "StartM", MINS, "Min");
-      var endHr = buildTimeSelect(prefix + "_" + day.key + "EndH", HOURS, "Hr");
-      var endMn = buildTimeSelect(prefix + "_" + day.key + "EndM", MINS, "Min");
-
       card.innerHTML =
-        '<div class="day-header" onclick="toggleDay(\'' + prefix + "','" + day.key + '\')">' +
-          '<span class="day-name">' + day.name + '</span>' +
+        '<div class="day-header" onclick="toggleDay(\'' + prefix + '\',\'' + day.key + '\')">' +
+          '<span class="day-name">' + day.name + ' <span class="day-date" id="' + prefix + '_date-' + day.key + '"></span></span>' +
           '<span class="day-summary" id="' + prefix + '_summary-' + day.key + '">Tap to add</span>' +
         '</div>' +
         '<div class="day-body" id="' + prefix + '_body-' + day.key + '">' +
           '<div class="time-row">' +
             '<div>' +
               '<label>Start</label>' +
-              '<div class="time-pick">' + startHr + '<span class="colon">:</span>' + startMn + '</div>' +
+              '<div class="time-pick">' +
+                buildTimeSelect(prefix + "_" + day.key + "StartH", HOURS, "Hr") +
+                '<span class="colon">:</span>' +
+                buildTimeSelect(prefix + "_" + day.key + "StartM", MINS, "Min") +
+              '</div>' +
             '</div>' +
             '<div>' +
               '<label>End</label>' +
-              '<div class="time-pick">' + endHr + '<span class="colon">:</span>' + endMn + '</div>' +
+              '<div class="time-pick">' +
+                buildTimeSelect(prefix + "_" + day.key + "EndH", HOURS, "Hr") +
+                '<span class="colon">:</span>' +
+                buildTimeSelect(prefix + "_" + day.key + "EndM", MINS, "Min") +
+              '</div>' +
             '</div>' +
           '</div>' +
           '<div class="calc-row" id="' + prefix + '_calc-' + day.key + '" style="display:none;">' +
@@ -938,11 +1191,11 @@
             '</div>' +
             '<div class="calc-box">' +
               '<div class="calc-label">Ordinary</div>' +
-              '<div class="calc-value" id="' + prefix + '_ord-' + day.key + '">-</div>' +
+              '<div class="calc-value" id="' + prefix + '_' + day.key + '_ordinary">-</div>' +
             '</div>' +
             '<div class="calc-box overtime">' +
               '<div class="calc-label">Overtime</div>' +
-              '<div class="calc-value" id="' + prefix + '_ot-' + day.key + '">-</div>' +
+              '<div class="calc-value" id="' + prefix + '_' + day.key + '_overtime">-</div>' +
             '</div>' +
           '</div>' +
           '<div class="day-notes">' +
@@ -962,10 +1215,9 @@
 
   function onTimeChange(el) {
     var id = el.id;
-    // Extract prefix and day key: e.g. "w1_monStartH" → prefix="w1", dayKey="mon"
     var parts = id.split("_");
     var prefix = parts[0];
-    var rest = parts[1]; // e.g. "monStartH"
+    var rest = parts[1];
     var dayKey = rest.replace(/(Start|End)(H|M)$/, "");
     clearDayError(prefix, dayKey);
     calcDay(prefix, dayKey);
@@ -979,11 +1231,6 @@
     return String(h).padStart(2, "0") + ":" + m;
   }
 
-  function getTimeFormatted(prefix, dayKey, which) {
-    return getTime(prefix, dayKey, which);
-  }
-
-  // Check if a day has ANY fields filled
   function dayHasAnyInput(prefix, key) {
     return document.getElementById(prefix + "_" + key + "StartH").value !== "" ||
            document.getElementById(prefix + "_" + key + "StartM").value !== "" ||
@@ -991,173 +1238,80 @@
            document.getElementById(prefix + "_" + key + "EndM").value !== "";
   }
 
-  // Check if a day is fully complete (both start and end)
-  function dayIsComplete(prefix, key) {
-    return getTime(prefix, key, "Start") !== "" && getTime(prefix, key, "End") !== "";
-  }
+  // ── Calculation ──
 
-  // Check if a day is completely empty
-  function dayIsEmpty(prefix, key) {
-    return !dayHasAnyInput(prefix, key);
-  }
+  function calcDay(prefix, dayKey) {
+    var start = getTime(prefix, dayKey, "Start");
+    var end = getTime(prefix, dayKey, "End");
 
-  function clearDayError(prefix, key) {
-    var card = document.getElementById(prefix + "_card-" + key);
-    card.classList.remove("has-error");
-    ["StartH", "StartM", "EndH", "EndM"].forEach(function(suffix) {
-      document.getElementById(prefix + "_" + key + suffix).classList.remove("error");
-    });
-  }
-
-  function showDayError(prefix, key, msg) {
-    var card = document.getElementById(prefix + "_card-" + key);
-    card.classList.add("has-error");
-    ["EndH", "EndM"].forEach(function(suffix) {
-      document.getElementById(prefix + "_" + key + suffix).classList.add("error");
-    });
-    document.getElementById(prefix + "_body-" + key).classList.add("open");
-    var summary = document.getElementById(prefix + "_summary-" + key);
-    summary.textContent = msg;
-  }
-
-  function markDayError(prefix, key) {
-    var card = document.getElementById(prefix + "_card-" + key);
-    card.classList.add("has-error");
-    ["StartH", "StartM", "EndH", "EndM"].forEach(function(suffix) {
-      var el = document.getElementById(prefix + "_" + key + suffix);
-      if (el.value === "") el.classList.add("error");
-    });
-    document.getElementById(prefix + "_body-" + key).classList.add("open");
-    var summary = document.getElementById(prefix + "_summary-" + key);
-    summary.textContent = "Incomplete — fill in all fields";
-  }
-
-  function calcDay(prefix, key) {
-    var start = getTime(prefix, key, "Start");
-    var end = getTime(prefix, key, "End");
-    var calcRow = document.getElementById(prefix + "_calc-" + key);
-    var card = document.getElementById(prefix + "_card-" + key);
-    var summary = document.getElementById(prefix + "_summary-" + key);
+    var card = document.getElementById(prefix + "_card-" + dayKey);
+    var calcRow = document.getElementById(prefix + "_calc-" + dayKey);
+    var summaryEl = document.getElementById(prefix + "_summary-" + dayKey);
 
     if (!start || !end) {
       calcRow.style.display = "none";
       card.classList.remove("has-data");
-      summary.textContent = dayHasAnyInput(prefix, key) ? "Incomplete" : "Tap to add";
+      summaryEl.textContent = dayHasAnyInput(prefix, dayKey) ? "Incomplete" : "Tap to add";
       updateTotals(prefix);
       return;
     }
 
-    var sparts = start.split(":").map(Number);
-    var eparts = end.split(":").map(Number);
-    var raw = (eparts[0] * 60 + eparts[1] - sparts[0] * 60 - sparts[1]) / 60;
-    if (raw <= 0) {
-      calcRow.style.display = "none";
-      card.classList.add("has-error");
-      card.classList.remove("has-data");
-      summary.textContent = "End time must be after start time";
-      showDayError(prefix, key, "End time must be after start time");
-      updateTotals(prefix);
-      return;
-    }
+    var raw = calcRawHours(start, end);
+    var breakHrs = raw > 5 ? 0.5 : 0;
+    var worked = raw - breakHrs;
+    var ordinary = worked > 8.5 ? 8.5 : round2(worked);
+    var overtime = worked > 8.5 ? round2(worked - 8.5) : 0;
 
-    var worked = raw;
-    if (raw > 5) worked = raw - 0.5;
+    document.getElementById(prefix + "_raw-" + dayKey).textContent = round2(raw).toFixed(2);
+    document.getElementById(prefix + "_" + dayKey + "_ordinary").textContent = ordinary.toFixed(2);
+    document.getElementById(prefix + "_" + dayKey + "_overtime").textContent = overtime.toFixed(2);
 
-    var ordinary, overtime;
-    if (worked > 8.5) { ordinary = 8.5; overtime = worked - 8.5; }
-    else { ordinary = worked; overtime = 0; }
-
-    document.getElementById(prefix + "_raw-" + key).textContent = raw.toFixed(2);
-    document.getElementById(prefix + "_ord-" + key).textContent = ordinary.toFixed(2);
-    document.getElementById(prefix + "_ot-" + key).textContent = overtime.toFixed(2);
     calcRow.style.display = "grid";
-
-    card.classList.remove("has-error");
     card.classList.add("has-data");
-    summary.textContent = ordinary.toFixed(1) + "h" + (overtime > 0 ? " + " + overtime.toFixed(1) + "h OT" : "");
+
+    var summaryParts = [ordinary.toFixed(1) + "h"];
+    if (overtime > 0) summaryParts.push("+" + overtime.toFixed(1) + "h OT");
+    summaryEl.textContent = fmtTime(start) + " — " + fmtTime(end) + "  (" + summaryParts.join(" ") + ")";
+
     updateTotals(prefix);
   }
 
+  function calcRawHours(start, end) {
+    var sp = start.split(":").map(Number);
+    var ep = end.split(":").map(Number);
+    var hours = (ep[0] * 60 + ep[1] - sp[0] * 60 - sp[1]) / 60;
+    if (hours < 0) hours += 24;
+    return hours;
+  }
+
+  function round2(n) { return Math.round(n * 100) / 100; }
+
   function updateTotals(prefix) {
-    var totalRaw = 0, totalBreaks = 0, totalOrd = 0, totalOT = 0, hasData = false;
+    var totalRaw = 0, totalBreaks = 0, totalOrd = 0, totalOT = 0;
+    var hasAny = false;
 
     DAYS.forEach(function(day) {
       var start = getTime(prefix, day.key, "Start");
       var end = getTime(prefix, day.key, "End");
       if (!start || !end) return;
 
-      hasData = true;
-      var sp = start.split(":").map(Number);
-      var ep = end.split(":").map(Number);
-      var raw = (ep[0] * 60 + ep[1] - sp[0] * 60 - sp[1]) / 60;
-      if (raw <= 0) return; // skip invalid entries
-
+      hasAny = true;
+      var raw = calcRawHours(start, end);
+      var breakHrs = raw > 5 ? 0.5 : 0;
+      var worked = raw - breakHrs;
       totalRaw += raw;
-      var worked = raw;
-      if (raw > 5) { worked = raw - 0.5; totalBreaks += 0.5; }
-      if (worked > 8.5) { totalOrd += 8.5; totalOT += worked - 8.5; }
-      else { totalOrd += worked; }
+      totalBreaks += breakHrs;
+      totalOrd += worked > 8.5 ? 8.5 : worked;
+      totalOT += worked > 8.5 ? worked - 8.5 : 0;
     });
 
-    document.getElementById(prefix + "_totalRaw").textContent = totalRaw.toFixed(2);
-    document.getElementById(prefix + "_totalBreaks").textContent = totalBreaks.toFixed(2);
-    document.getElementById(prefix + "_totalOrd").textContent = totalOrd.toFixed(2);
-    document.getElementById(prefix + "_totalOT").textContent = totalOT.toFixed(2);
-    document.getElementById(prefix + "_totalsSection").style.display = hasData ? "block" : "none";
-  }
+    var section = document.getElementById(prefix + "_totalsSection");
+    section.style.display = hasAny ? "block" : "none";
 
-  // ── Week 2 toggle ──
-
-  function toggleWeek2() {
-    week2Active = !week2Active;
-    var wrapper = document.getElementById("week2Wrapper");
-    var toggle = document.getElementById("week2Toggle");
-
-    if (week2Active) {
-      wrapper.classList.add("open");
-      toggle.textContent = "\u2212 Remove Second Week";
-      // Auto-fill week 2 ending = week 1 ending + 7 days
-      var w1End = document.getElementById("weekEnding").value;
-      if (w1End) {
-        var d = new Date(w1End + "T00:00:00");
-        d.setDate(d.getDate() + 7);
-        document.getElementById("w2_weekEnding").value = d.toISOString().split("T")[0];
-      }
-    } else {
-      wrapper.classList.remove("open");
-      toggle.innerHTML = "&#65291; Add Second Week";
-      clearWeekData("w2");
-    }
-  }
-
-  // Snap a date string to the nearest Thursday (forward if not already Thursday)
-  function snapToThursday(dateStr) {
-    var d = new Date(dateStr + "T00:00:00");
-    var dow = d.getDay(); // 0=Sun, 1=Mon, ... 4=Thu
-    if (dow !== 4) {
-      var daysUntilThu = (4 - dow + 7) % 7;
-      if (daysUntilThu === 0) daysUntilThu = 7;
-      d.setDate(d.getDate() + daysUntilThu);
-    }
-    return d.toISOString().split("T")[0];
-  }
-
-  function onWeekEndingChange() {
-    var el = document.getElementById("weekEnding");
-    if (el.value) {
-      el.value = snapToThursday(el.value);
-    }
-    // If week 2 is active, auto-update week 2 ending
-    if (week2Active) {
-      var w1End = el.value;
-      if (w1End) {
-        var d = new Date(w1End + "T00:00:00");
-        d.setDate(d.getDate() + 7);
-        document.getElementById("w2_weekEnding").value = d.toISOString().split("T")[0];
-      }
-    }
-    // Try to load any saved draft for this week
-    onStaffOrWeekChange();
+    document.getElementById(prefix + "_totalRaw").textContent = round2(totalRaw).toFixed(2);
+    document.getElementById(prefix + "_totalBreaks").textContent = round2(totalBreaks).toFixed(2);
+    document.getElementById(prefix + "_totalOrd").textContent = round2(totalOrd).toFixed(2);
+    document.getElementById(prefix + "_totalOT").textContent = round2(totalOT).toFixed(2);
   }
 
   function clearWeekData(prefix) {
@@ -1180,19 +1334,13 @@
     document.getElementById(prefix + "_highRiskHours").value = "";
   }
 
-  // ── Correction toggle ──
+  // ── Correction ──
 
   function toggleCorrection() {
-    var checked = document.getElementById("correctionToggle").checked;
-    var fields = document.getElementById("correctionFields");
-    if (checked) {
-      fields.classList.add("open");
-    } else {
-      fields.classList.remove("open");
-    }
+    document.getElementById("correctionFields").classList.toggle("open",
+      document.getElementById("correctionToggle").checked);
   }
 
-  // Build correction time pickers
   function buildCorrectionPickers() {
     var startPick = document.getElementById("corrStartPick");
     var endPick = document.getElementById("corrEndPick");
@@ -1211,22 +1359,24 @@
     return String(h).padStart(2, "0") + ":" + m;
   }
 
-  // ── Validate before preview ──
+  // ── Validation ──
+
   function validate() {
     var staffName = getStaffName();
     var weekEnding = document.getElementById("weekEnding").value;
 
     if (!staffName || staffName.indexOf("@") === -1) { showError("Please enter your email address."); return false; }
-    if (!weekEnding) { showError("Please select the week ending date."); return false; }
+    if (!weekEnding) { showError("Pay period not loaded. Please wait or reload."); return false; }
 
-    // Validate week 1 days
-    if (!validateWeekDays("w1")) return false;
+    // Validate both weeks for partially-filled days
+    var w1Valid = validateWeekDays("w1");
+    var w2Valid = validateWeekDays("w2");
+    if (!w1Valid || !w2Valid) return false;
 
-    // Validate week 2 if active
-    if (week2Active) {
-      var w2End = document.getElementById("w2_weekEnding").value;
-      if (!w2End) { showError("Please select the Week 2 ending date."); return false; }
-      if (!validateWeekDays("w2")) return false;
+    // Require at least one complete day across either week
+    if (!weekHasCompleteDay("w1") && !weekHasCompleteDay("w2")) {
+      showError("Please enter times for at least one day.");
+      return false;
     }
 
     // Validate correction if toggled
@@ -1246,34 +1396,111 @@
 
   function validateWeekDays(prefix) {
     var hasError = false;
-    var hasComplete = false;
     var errorDays = [];
 
     DAYS.forEach(function(day) {
       clearDayError(prefix, day.key);
       if (dayIsEmpty(prefix, day.key)) return;
-      if (dayIsComplete(prefix, day.key)) { hasComplete = true; return; }
+      if (dayIsComplete(prefix, day.key)) return;
       hasError = true;
       errorDays.push(day.name);
       markDayError(prefix, day.key);
     });
 
-    var weekLabel = prefix === "w1" ? "" : " (Week 2)";
+    var weekLabel = prefix === "w1" ? " (Week 1)" : " (Week 2)";
 
     if (hasError) {
       showError(errorDays.join(", ") + weekLabel + " — please fill in all time fields or clear the day.");
       return false;
     }
 
-    if (!hasComplete) {
-      showError("Please enter times for at least one day" + weekLabel + ".");
-      return false;
-    }
-
     return true;
   }
 
-  // ── Build week preview ──
+  function weekHasCompleteDay(prefix) {
+    for (var i = 0; i < DAYS.length; i++) {
+      if (dayIsComplete(prefix, DAYS[i].key)) return true;
+    }
+    return false;
+  }
+
+  function dayIsEmpty(prefix, key) {
+    return !dayHasAnyInput(prefix, key);
+  }
+
+  function dayIsComplete(prefix, key) {
+    return document.getElementById(prefix + "_" + key + "StartH").value !== "" &&
+           document.getElementById(prefix + "_" + key + "StartM").value !== "" &&
+           document.getElementById(prefix + "_" + key + "EndH").value !== "" &&
+           document.getElementById(prefix + "_" + key + "EndM").value !== "";
+  }
+
+  function markDayError(prefix, key) {
+    document.getElementById(prefix + "_card-" + key).classList.add("has-error");
+    document.getElementById(prefix + "_summary-" + key).textContent = "Incomplete";
+    // Highlight empty selects
+    ["StartH", "StartM", "EndH", "EndM"].forEach(function(field) {
+      var el = document.getElementById(prefix + "_" + key + field);
+      if (el.value === "") el.classList.add("error");
+    });
+  }
+
+  function clearDayError(prefix, key) {
+    document.getElementById(prefix + "_card-" + key).classList.remove("has-error");
+    ["StartH", "StartM", "EndH", "EndM"].forEach(function(field) {
+      document.getElementById(prefix + "_" + key + field).classList.remove("error");
+    });
+  }
+
+  // ── Preview ──
+
+  function showPreview() {
+    if (!validate()) return;
+
+    var name = getStaffName();
+    document.getElementById("prevName").textContent = name;
+    document.getElementById("prevPeriod").textContent = payPeriod ?
+      fmtDateShort(payPeriod.fortnightStart) + " — " + fmtDateShort(payPeriod.fortnightEnd) : "";
+
+    buildWeekPreview("w1", "prevW1Days", "prevW1");
+    buildWeekPreview("w2", "prevW2Days", "prevW2");
+
+    // Show/hide week 2 based on whether it has data
+    document.getElementById("prevW2Section").style.display = weekHasCompleteDay("w2") ? "block" : "none";
+
+    // Correction preview
+    var corrSection = document.getElementById("prevCorrSection");
+    if (document.getElementById("correctionToggle").checked) {
+      corrSection.style.display = "block";
+      var corrDetails = document.getElementById("prevCorrDetails");
+      var corrDay = document.getElementById("corrDay");
+      var corrDayName = corrDay.options[corrDay.selectedIndex].text;
+      corrDetails.innerHTML =
+        '<div class="preview-row"><span class="pr-label">Week Ending</span><span class="pr-value">' + fmtDate(document.getElementById("corrWeekEnding").value) + '</span></div>' +
+        '<div class="preview-row"><span class="pr-label">Day</span><span class="pr-value">' + corrDayName + '</span></div>' +
+        '<div class="preview-row"><span class="pr-label">Time</span><span class="pr-value">' + fmtTime(getCorrTime("Start")) + ' — ' + fmtTime(getCorrTime("End")) + '</span></div>';
+    } else {
+      corrSection.style.display = "none";
+    }
+
+    // Notes preview
+    var notesSection = document.getElementById("prevNotesSection");
+    var unavail = document.getElementById("unavailableDays").value.trim();
+    var notes = document.getElementById("generalNotes").value.trim();
+    if (unavail || notes) {
+      notesSection.style.display = "block";
+      var notesHtml = "";
+      if (unavail) notesHtml += '<div class="preview-row"><span class="pr-label">Unavailable</span><span class="pr-value">' + unavail + '</span></div>';
+      if (notes) notesHtml += '<div class="preview-row"><span class="pr-label">Notes</span><span class="pr-value">' + notes + '</span></div>';
+      document.getElementById("prevNotesDetails").innerHTML = notesHtml;
+    } else {
+      notesSection.style.display = "none";
+    }
+
+    document.getElementById("formView").style.display = "none";
+    document.getElementById("previewView").style.display = "block";
+    window.scrollTo(0, 0);
+  }
 
   function buildWeekPreview(prefix, daysContainer, totalsPrefix) {
     var container = document.getElementById(daysContainer);
@@ -1284,22 +1511,22 @@
 
       var start = getTime(prefix, day.key, "Start");
       var end = getTime(prefix, day.key, "End");
-      var sp = start.split(":").map(Number);
-      var ep = end.split(":").map(Number);
-      var raw = (ep[0] * 60 + ep[1] - sp[0] * 60 - sp[1]) / 60;
-      if (raw < 0) raw += 24;
-      var worked = raw > 5 ? raw - 0.5 : raw;
-      var ord = worked > 8.5 ? 8.5 : worked;
-      var ot = worked > 8.5 ? worked - 8.5 : 0;
+      var raw = calcRawHours(start, end);
+      var breakHrs = raw > 5 ? 0.5 : 0;
+      var worked = raw - breakHrs;
+      var ordinary = worked > 8.5 ? 8.5 : round2(worked);
+      var overtime = worked > 8.5 ? round2(worked - 8.5) : 0;
 
-      var detail = fmtTime(sp[0], sp[1]) + " — " + fmtTime(ep[0], ep[1]) + "  |  " + ord.toFixed(1) + "h";
-      if (ot > 0) detail += " + " + ot.toFixed(1) + "h OT";
+      var dateEl = document.getElementById(prefix + "_date-" + day.key);
+      var dateStr = dateEl ? " " + dateEl.textContent : "";
 
-      container.innerHTML +=
-        '<div class="preview-row">' +
-          '<span class="pr-label">' + day.name + '</span>' +
-          '<span class="pr-value">' + detail + '</span>' +
-        '</div>';
+      var row = '<div class="preview-row">' +
+        '<span class="pr-label">' + day.name + dateStr + '</span>' +
+        '<span class="pr-value">' + fmtTime(start) + ' — ' + fmtTime(end) +
+        '&nbsp;&nbsp;' + ordinary.toFixed(1) + 'h' +
+        (overtime > 0 ? ' <span class="overtime">+' + overtime.toFixed(1) + 'h OT</span>' : '') +
+        '</span></div>';
+      container.innerHTML += row;
     });
 
     // Totals
@@ -1307,92 +1534,22 @@
     document.getElementById(totalsPrefix + "OT").textContent = document.getElementById(prefix + "_totalOT").textContent + " hrs";
     document.getElementById(totalsPrefix + "Breaks").textContent = document.getElementById(prefix + "_totalBreaks").textContent + " hrs";
 
-    // High risk hours
-    var hrVal = parseFloat(document.getElementById(prefix + "_highRiskHours").value) || 0;
+    var hr = parseFloat(document.getElementById(prefix + "_highRiskHours").value) || 0;
     var hrRow = document.getElementById(totalsPrefix + "HRRow");
-    if (hrVal > 0) {
-      document.getElementById(totalsPrefix + "HR").textContent = hrVal.toFixed(2) + " hrs";
+    if (hr > 0) {
       hrRow.style.display = "flex";
+      document.getElementById(totalsPrefix + "HR").textContent = hr.toFixed(2) + " hrs";
     } else {
       hrRow.style.display = "none";
     }
-
-  }
-
-  // ── Preview step ──
-  function showPreview() {
-    if (!validate()) return;
-
-    var name = getStaffName();
-    var week = document.getElementById("weekEnding").value;
-
-    document.getElementById("prevName").textContent = name;
-    document.getElementById("prevWeek").textContent = fmtDate(week);
-
-    // Build week 1 preview
-    buildWeekPreview("w1", "prevW1Days", "prevW1");
-
-    // Week 2 preview
-    var w2Section = document.getElementById("prevW2Section");
-    if (week2Active) {
-      w2Section.style.display = "block";
-      document.getElementById("prevW2Week").textContent = fmtDate(document.getElementById("w2_weekEnding").value);
-      buildWeekPreview("w2", "prevW2Days", "prevW2");
-    } else {
-      w2Section.style.display = "none";
-    }
-
-    // Correction preview
-    var corrSection = document.getElementById("prevCorrSection");
-    if (document.getElementById("correctionToggle").checked) {
-      corrSection.style.display = "block";
-      var corrWE = document.getElementById("corrWeekEnding").value;
-      var corrDayVal = document.getElementById("corrDay").value;
-      var corrDayName = "";
-      DAYS.forEach(function(d) { if (d.key === corrDayVal) corrDayName = d.name; });
-      var corrStart = getCorrTime("Start");
-      var corrEnd = getCorrTime("End");
-      var csp = corrStart.split(":").map(Number);
-      var cep = corrEnd.split(":").map(Number);
-
-      document.getElementById("prevCorrDetails").innerHTML =
-        '<div class="preview-row"><span class="pr-label">Week ending</span><span class="pr-value">' + fmtDate(corrWE) + '</span></div>' +
-        '<div class="preview-row"><span class="pr-label">Day</span><span class="pr-value">' + corrDayName + '</span></div>' +
-        '<div class="preview-row"><span class="pr-label">Actual hours</span><span class="pr-value">' + fmtTime(csp[0], csp[1]) + ' — ' + fmtTime(cep[0], cep[1]) + '</span></div>';
-    } else {
-      corrSection.style.display = "none";
-    }
-
-    // Notes preview
-    var unavail = document.getElementById("unavailableDays").value.trim();
-    var notes = document.getElementById("generalNotes").value.trim();
-    var notesSection = document.getElementById("prevNotesSection");
-    if (unavail || notes) {
-      notesSection.style.display = "block";
-      var html = "";
-      if (unavail) {
-        html += '<div class="preview-row"><span class="pr-label">Unavailable</span><span class="pr-value">' + unavail + '</span></div>';
-      }
-      if (notes) {
-        html += '<div class="preview-row"><span class="pr-label">Notes</span><span class="pr-value">' + notes + '</span></div>';
-      }
-      document.getElementById("prevNotesDetails").innerHTML = html;
-    } else {
-      notesSection.style.display = "none";
-    }
-
-    document.getElementById("formView").style.display = "none";
-    document.getElementById("previewView").style.display = "block";
-    window.scrollTo(0, 0);
   }
 
   function hidePreview() {
     document.getElementById("previewView").style.display = "none";
     document.getElementById("formView").style.display = "block";
-    window.scrollTo(0, 0);
   }
 
-  // ── Build v2 payload ──
+  // ── Build payload ──
 
   function buildWeekPayload(prefix, weekEndingValue) {
     var week = {
@@ -1404,7 +1561,7 @@
     DAYS.forEach(function(day) {
       week[day.key + "Start"] = getTime(prefix, day.key, "Start");
       week[day.key + "End"] = getTime(prefix, day.key, "End");
-      week[day.key + "Notes"] = document.getElementById(prefix + "_" + day.key + "Notes").value;
+      week[day.key + "Notes"] = document.getElementById(prefix + "_" + day.key + "Notes").value.trim();
     });
 
     return week;
@@ -1413,24 +1570,21 @@
   function buildPayload() {
     var staffName = getStaffName();
     var weekEnding = document.getElementById("weekEnding").value;
-
-    // Save email for next visit
-    try { localStorage.setItem("perfection_email", staffName); } catch(e) {}
+    var w2WeekEnding = document.getElementById("w2_weekEnding").value;
 
     var payload = {
       version: 2,
       staffEmail: staffName,
       weekEnding: weekEnding,
-      weeks: [buildWeekPayload("w1", weekEnding)],
+      weeks: [
+        buildWeekPayload("w1", weekEnding),
+        buildWeekPayload("w2", w2WeekEnding)
+      ],
       correction: null,
       unavailableDays: document.getElementById("unavailableDays").value.trim() || "",
       generalNotes: document.getElementById("generalNotes").value.trim() || "",
       copyEmail: staffName
     };
-
-    if (week2Active) {
-      payload.weeks.push(buildWeekPayload("w2", document.getElementById("w2_weekEnding").value));
-    }
 
     if (document.getElementById("correctionToggle").checked) {
       payload.correction = {
@@ -1444,7 +1598,7 @@
     return payload;
   }
 
-  // ── Submit via fetch ──
+  // ── Submit ──
   function handleSubmit() {
     var btn = document.getElementById("confirmBtn");
     btn.disabled = true;
@@ -1452,24 +1606,19 @@
 
     var payload = buildPayload();
 
-    // Apps Script redirects POST to a results URL. Using no-cors mode ensures
-    // the request goes through (data is written). We can't read the response
-    // body, so we treat completion as success. Email validation errors will
-    // silently fail — Paul sees it in the sheet if something's off.
     fetch(SCRIPT_URL, {
       method: "POST",
       body: JSON.stringify(payload),
       redirect: "follow"
     })
     .then(function(resp) {
-      // Try to read JSON response (works if CORS allows it)
       return resp.text().then(function(text) {
         try {
           var data = JSON.parse(text);
           if (data.success === false) {
             alert(data.error || "Submission failed. Please check your email address.");
             btn.disabled = false;
-            btn.innerHTML = '✓ Confirm & Submit';
+            btn.innerHTML = '&#10003; Confirm & Submit';
             return;
           }
         } catch(e) {
@@ -1492,58 +1641,43 @@
   }
 
   function onSuccess(payload) {
-    // Clear saved drafts on successful submission
+    // Clear saved drafts on successful submission (local + server)
     clearDraftStorage("w1");
-    if (week2Active) clearDraftStorage("w2");
+    clearDraftStorage("w2");
+    clearServerDraft("w1");
+    clearServerDraft("w2");
 
     document.getElementById("previewView").style.display = "none";
     document.getElementById("successView").style.display = "block";
-    document.getElementById("successName").textContent = payload.staffName;
+    document.getElementById("successName").textContent = payload.staffName || payload.staffEmail;
 
     var dl = document.getElementById("successDetails");
     var w1 = payload.weeks[0];
     var w1Ord = parseFloat(document.getElementById("w1_totalOrd").textContent);
     var w1OT = parseFloat(document.getElementById("w1_totalOT").textContent);
-    var w1HR = w1.highRiskHours || 0;
+    var w2Ord = parseFloat(document.getElementById("w2_totalOrd").textContent);
+    var w2OT = parseFloat(document.getElementById("w2_totalOT").textContent);
 
-    var html = '<dt>Week 1 Ending</dt><dd>' + fmtDate(w1.weekEnding) + '</dd>' +
-               '<dt>Ordinary Hours</dt><dd>' + w1Ord.toFixed(2) + ' hrs</dd>' +
-               '<dt>Overtime Hours</dt><dd>' + w1OT.toFixed(2) + ' hrs</dd>';
-
-    if (w1HR > 0) {
-      html += '<dt>High Risk Hours</dt><dd>' + w1HR.toFixed(2) + ' hrs</dd>';
+    var html = '';
+    if (payPeriod) {
+      html += '<dt>Pay Period</dt><dd>' + fmtDateShort(payPeriod.fortnightStart) + ' — ' + fmtDateShort(payPeriod.fortnightEnd) + '</dd>';
     }
-    if (payload.weeks.length > 1) {
-      var w2 = payload.weeks[1];
-      var w2Ord = parseFloat(document.getElementById("w2_totalOrd").textContent);
-      var w2OT = parseFloat(document.getElementById("w2_totalOT").textContent);
-      var w2HR = w2.highRiskHours || 0;
+    html += '<dt>Week 1 Ordinary</dt><dd>' + w1Ord.toFixed(2) + ' hrs</dd>';
+    if (w1OT > 0) html += '<dt>Week 1 Overtime</dt><dd>' + w1OT.toFixed(2) + ' hrs</dd>';
+    html += '<dt>Week 2 Ordinary</dt><dd>' + w2Ord.toFixed(2) + ' hrs</dd>';
+    if (w2OT > 0) html += '<dt>Week 2 Overtime</dt><dd>' + w2OT.toFixed(2) + ' hrs</dd>';
 
-      html += '<dt style="margin-top:12px;padding-top:12px;border-top:1px solid #C8E6C9;">Week 2 Ending</dt><dd>' + fmtDate(w2.weekEnding) + '</dd>' +
-              '<dt>Ordinary Hours</dt><dd>' + w2Ord.toFixed(2) + ' hrs</dd>' +
-              '<dt>Overtime Hours</dt><dd>' + w2OT.toFixed(2) + ' hrs</dd>';
-
-      if (w2HR > 0) {
-        html += '<dt>High Risk Hours</dt><dd>' + w2HR.toFixed(2) + ' hrs</dd>';
-      }
-    }
-
-    // Submission notes
-    var extraNotes = [];
-    if (payload.weeks.length > 1) extraNotes.push("2 weeks submitted");
-    if (payload.correction) extraNotes.push("Correction submitted for " + fmtDate(payload.correction.weekEnding));
-    if (extraNotes.length > 0) {
-      html += '<dt style="margin-top:12px;padding-top:12px;border-top:1px solid #C8E6C9;">Info</dt><dd>' + extraNotes.join("<br>") + '</dd>';
-    }
+    var totalOrd = w1Ord + w2Ord;
+    var totalOT = w1OT + w2OT;
+    html += '<dt style="margin-top:12px;padding-top:12px;border-top:1px solid #C8E6C9;">Fortnight Total</dt><dd>' + totalOrd.toFixed(2) + ' ordinary' + (totalOT > 0 ? ' + ' + totalOT.toFixed(2) + ' overtime' : '') + '</dd>';
 
     dl.innerHTML = html;
-    window.scrollTo(0, 0);
   }
 
   function onWarning() {
     document.getElementById("previewView").style.display = "none";
     document.getElementById("warningView").style.display = "block";
-    window.scrollTo(0, 0);
+    submitTimedOut = true;
   }
 
   function retrySubmit() {
@@ -1551,8 +1685,8 @@
     document.getElementById("previewView").style.display = "block";
     var btn = document.getElementById("confirmBtn");
     btn.disabled = false;
-    btn.textContent = "Confirm & Submit";
-    window.scrollTo(0, 0);
+    btn.innerHTML = '&#10003; Confirm & Submit';
+    handleSubmit();
   }
 
   function resetForm() {
@@ -1561,49 +1695,26 @@
     document.getElementById("previewView").style.display = "none";
     document.getElementById("warningView").style.display = "none";
     document.getElementById("draftSavedView").style.display = "none";
-    // Keep the authenticated name — don't reset auth on "Submit Another"
-    document.getElementById("weekEnding").value = "";
+
     document.getElementById("unavailableDays").value = "";
     document.getElementById("generalNotes").value = "";
 
-    // Clear week 1
     clearWeekData("w1");
+    clearWeekData("w2");
 
-    // Close week 2 if open
-    if (week2Active) {
-      week2Active = false;
-      document.getElementById("week2Wrapper").classList.remove("open");
-      document.getElementById("week2Toggle").innerHTML = "&#65291; Add Second Week";
-      clearWeekData("w2");
-      document.getElementById("w2_weekEnding").value = "";
-    }
-
-    // Clear correction
+    // Reset correction
     document.getElementById("correctionToggle").checked = false;
     document.getElementById("correctionFields").classList.remove("open");
-    document.getElementById("corrWeekEnding").value = "";
-    document.getElementById("corrDay").value = "";
-    document.getElementById("corrStartH").value = "";
-    document.getElementById("corrStartM").value = "";
-    document.getElementById("corrEndH").value = "";
-    document.getElementById("corrEndM").value = "";
 
-    var btn = document.getElementById("confirmBtn");
-    btn.disabled = false;
-    btn.textContent = "Confirm & Submit";
-    submitTimedOut = false;
-    window.scrollTo(0, 0);
+    // Reset to current fortnight
+    currentOffset = 0;
+    fetchPayPeriod(0);
   }
 
   // ── Staff email ──
 
   function getStaffName() {
-    // Email is the identifier now — name resolved server-side on submit
     return document.getElementById("staffEmail").value.trim();
-  }
-
-  function resetStaffName() {
-    // Keep email between submissions
   }
 
   function restoreSavedEmail() {
@@ -1617,17 +1728,6 @@
   buildDayCards("w1", "w1_dayCards");
   buildDayCards("w2", "w2_dayCards");
   buildCorrectionPickers();
-
-  // Default week ending to next Thursday (or today if already Thursday)
-  (function() {
-    var today = new Date();
-    var dow = today.getDay(); // 0=Sun, 4=Thu
-    var daysUntilThu = (4 - dow + 7) % 7;
-    if (daysUntilThu === 0) daysUntilThu = 0;
-    var nextThu = new Date(today);
-    nextThu.setDate(today.getDate() + daysUntilThu);
-    document.getElementById("weekEnding").value = nextThu.toISOString().split("T")[0];
-  })();
 
   // Restore saved email from last visit
   restoreSavedEmail();

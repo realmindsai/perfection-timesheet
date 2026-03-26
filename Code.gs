@@ -113,25 +113,62 @@ const SUMMARY_SHEET = "Pay Summary";
 const FORTNIGHT_SHEET = "Fortnight Summary";
 const STAFF_SHEET = "Staff List";
 const SETTINGS_SHEET = "Settings";
+const DRAFTS_SHEET = "Drafts";
 
 const DAYS = ["fri", "sat", "sun", "mon", "tue", "wed", "thu"];
 const DAYS_TITLE = ["Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Thu"];
 
 /**
- * Handles GET requests — email auth flow + legacy name loading
+ * Handles GET requests — draft loading + health check
  */
 function doGet(e) {
-  const action = (e && e.parameter && e.parameter.action) || "";
+  var action = (e.parameter && e.parameter.action) || "";
 
-  // Email auth handled via POST (doPost) — GET auth removed, Google HtmlService broken on mobile
+  if (action === "loadDraft") {
+    var email = (e.parameter.email || "").toLowerCase().trim();
+    var weekEnding = e.parameter.weekEnding || "";
+    var prefix = e.parameter.prefix || "w1";
+    var draft = loadDraftFromSheet(email, weekEnding, prefix);
+    return ContentService
+      .createTextOutput(JSON.stringify({ success: true, draft: draft }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
 
-  // Legacy: return staff names via postMessage (fallback)
-  if (action === "getNames") {
-    const names = getStaffNames();
-    const json = JSON.stringify({ success: true, names: names });
-    const html = '<html><body><script>parent.postMessage(' + json + ', "*");<\/script></body></html>';
-    return HtmlService.createHtmlOutput(html)
-      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  if (action === "getPayPeriod") {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var settingsSheet = ensureSettingsSheet(ss);
+    var cycleStart = new Date(settingsSheet.getRange("B1").getValue());
+    var offset = parseInt(e.parameter.offset || "0", 10) || 0;
+
+    // Normalize to midnight local time so DST shifts don't skew day count
+    var today = new Date();
+    var todayMid = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    var cycleMid = new Date(cycleStart.getFullYear(), cycleStart.getMonth(), cycleStart.getDate());
+    var msPerDay = 86400000;
+    var daysSinceCycle = Math.round((todayMid - cycleMid) / msPerDay);
+    var bucketNum = Math.floor(daysSinceCycle / 14) + offset;
+
+    // Use setDate for DST-safe date arithmetic
+    var fnStart = new Date(cycleStart);
+    fnStart.setDate(fnStart.getDate() + bucketNum * 14);
+    var fnEnd = new Date(fnStart);
+    fnEnd.setDate(fnEnd.getDate() + 13);
+    var w1End = new Date(fnStart);
+    w1End.setDate(w1End.getDate() + 6);
+    var w2End = new Date(fnEnd);
+
+    var tz = Session.getScriptTimeZone();
+    var fmt = "yyyy-MM-dd";
+    return ContentService
+      .createTextOutput(JSON.stringify({
+        success: true,
+        cycleStart: Utilities.formatDate(cycleStart, tz, fmt),
+        fortnightStart: Utilities.formatDate(fnStart, tz, fmt),
+        fortnightEnd: Utilities.formatDate(fnEnd, tz, fmt),
+        week1Ending: Utilities.formatDate(w1End, tz, fmt),
+        week2Ending: Utilities.formatDate(w2End, tz, fmt)
+      }))
+      .setMimeType(ContentService.MimeType.JSON);
   }
 
   return ContentService
@@ -152,6 +189,14 @@ function doPost(e) {
       formData = JSON.parse(e.postData.contents);
     } else {
       throw new Error("No data received");
+    }
+
+    // Route draft actions before submission logic
+    if (formData.action === "saveDraft") {
+      return saveDraftToSheet(formData);
+    }
+    if (formData.action === "clearDraft") {
+      return clearDraftFromSheet(formData);
     }
 
     // Resolve email to staff name
@@ -182,24 +227,6 @@ function doPost(e) {
   }
 }
 
-/**
- * Returns staff names from the Staff List tab (legacy fallback)
- */
-function getStaffNames() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sheet = ss.getSheetByName(STAFF_SHEET);
-
-  if (!sheet) {
-    sheet = ss.insertSheet(STAFF_SHEET);
-    sheet.getRange("A1").setValue("Name").setFontWeight("bold");
-    sheet.getRange("B1").setValue("Email").setFontWeight("bold");
-    sheet.setColumnWidth(1, 200);
-    sheet.setColumnWidth(2, 250);
-  }
-
-  const data = sheet.getRange("A2:A").getValues();
-  return data.filter(row => row[0] !== "").map(row => row[0]);
-}
 
 // ---------------------------------------------------------------------------
 // v1 (legacy) processing — backward compatible with original flat format
@@ -1000,6 +1027,105 @@ function groupIntoFortnights(personWeeks, cycleStart) {
   // Sort buckets by number and return
   const sortedKeys = Object.keys(buckets).map(Number).sort(function(a, b) { return a - b; });
   return sortedKeys.map(function(k) { return buckets[k]; });
+}
+
+// ---------------------------------------------------------------------------
+// Server-side draft persistence
+// ---------------------------------------------------------------------------
+
+/**
+ * Creates the "Drafts" sheet if it doesn't exist
+ */
+function ensureDraftsSheet(ss) {
+  var sheet = ss.getSheetByName(DRAFTS_SHEET);
+  if (sheet) return sheet;
+  sheet = ss.insertSheet(DRAFTS_SHEET);
+  sheet.getRange(1, 1, 1, 5).setValues([["Email", "WeekEnding", "Prefix", "DraftJSON", "LastSaved"]]);
+  sheet.getRange(1, 1, 1, 5)
+    .setFontWeight("bold")
+    .setBackground("#6B3FA0")
+    .setFontColor("#FFFFFF");
+  sheet.setFrozenRows(1);
+  return sheet;
+}
+
+/**
+ * Finds the row number for a draft matching email + weekEnding + prefix.
+ * Returns -1 if not found.
+ */
+function findDraftRow(sheet, email, weekEnding, prefix) {
+  if (sheet.getLastRow() < 2) return -1;
+  var data = sheet.getRange(2, 1, sheet.getLastRow() - 1, 3).getValues();
+  for (var i = 0; i < data.length; i++) {
+    if (String(data[i][0]).toLowerCase().trim() === email &&
+        normaliseWeekEnding(data[i][1]) === weekEnding &&
+        String(data[i][2]) === prefix) {
+      return i + 2;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Saves a draft to the Drafts sheet (upsert by email + weekEnding + prefix)
+ */
+function saveDraftToSheet(formData) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureDraftsSheet(ss);
+  var email = (formData.email || "").toLowerCase().trim();
+  var weekEnding = formData.weekEnding || "";
+  var prefix = formData.prefix || "w1";
+  var draftJson = JSON.stringify(formData.draft || {});
+
+  var row = findDraftRow(sheet, email, weekEnding, prefix);
+  if (row > 0) {
+    sheet.getRange(row, 4).setValue(draftJson);
+    sheet.getRange(row, 5).setValue(new Date());
+  } else {
+    sheet.appendRow([email, weekEnding, prefix, draftJson, new Date()]);
+  }
+
+  return ContentService
+    .createTextOutput(JSON.stringify({ success: true }))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+/**
+ * Loads a draft from the Drafts sheet. Returns the parsed draft object or null.
+ */
+function loadDraftFromSheet(email, weekEnding, prefix) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(DRAFTS_SHEET);
+  if (!sheet || sheet.getLastRow() < 2) return null;
+
+  var row = findDraftRow(sheet, email, weekEnding, prefix);
+  if (row < 0) return null;
+
+  var json = sheet.getRange(row, 4).getValue();
+  try { return JSON.parse(json); } catch(e) { return null; }
+}
+
+/**
+ * Clears a draft from the Drafts sheet
+ */
+function clearDraftFromSheet(formData) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(DRAFTS_SHEET);
+
+  if (sheet && sheet.getLastRow() >= 2) {
+    var email = (formData.email || "").toLowerCase().trim();
+    var weekEnding = formData.weekEnding || "";
+    var prefix = formData.prefix || "w1";
+
+    var row = findDraftRow(sheet, email, weekEnding, prefix);
+    if (row > 0) {
+      sheet.deleteRow(row);
+    }
+  }
+
+  return ContentService
+    .createTextOutput(JSON.stringify({ success: true }))
+    .setMimeType(ContentService.MimeType.JSON);
 }
 
 // ---------------------------------------------------------------------------
