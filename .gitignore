@@ -1,0 +1,5 @@
+# clasp deployment binding — points to the live Apps Script project, machine/deploy config
+.clasp.json
+
+# Python virtualenv
+.venv/
