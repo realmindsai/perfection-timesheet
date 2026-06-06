@@ -474,6 +474,7 @@
           <div class="total-card overtime">
             <div class="total-label">Overtime</div>
             <div class="total-value" id="w1_totalOT">0.00</div>
+            <div class="ot-split" id="w1_otSplit" style="font-size:11px;color:var(--orange);margin-top:2px;"></div>
           </div>
           <div class="total-card">
             <div class="total-label">Raw Hours</div>
@@ -510,6 +511,7 @@
             <div class="total-card overtime" style="background: #E0D4EE;">
               <div class="total-label">Overtime</div>
               <div class="total-value" id="w2_totalOT">0.00</div>
+              <div class="ot-split" id="w2_otSplit" style="font-size:11px;color:var(--orange);margin-top:2px;"></div>
             </div>
             <div class="total-card" style="background: #E0D4EE;">
               <div class="total-label">Raw Hours</div>
@@ -684,12 +686,15 @@
       <button class="another-btn" onclick="resetForm()">Submit Another</button>
     </div>
 
-    <!-- ── WARNING VIEW (timeout) ── -->
+    <!-- ── SUBMIT-FAILED VIEW (data-safe) ── -->
     <div class="warning-msg" id="warningView">
       <div class="warn-icon">&#9888;</div>
-      <h2>Submission may not have been received</h2>
-      <p>Please check with Paul</p>
-      <button class="warning-msg try-again-btn" onclick="retrySubmit()">Try Again</button>
+      <h2>Your hours are safe</h2>
+      <p id="warnMsg">We couldn't confirm your timesheet was received. Your hours are saved on this device — nothing has been lost.</p>
+      <p style="margin-top:12px;font-size:14px;color:#555;">Send your hours straight to Paul as a backup, or try submitting again.</p>
+      <a id="warnMailLink" href="#" class="another-btn" style="text-decoration:none;">Email my hours to Paul</a>
+      <button class="try-again-btn" onclick="retrySubmit()" style="display:block;margin:12px auto 0;">Try Again</button>
+      <p id="warnDetail" style="margin-top:16px;font-size:11px;color:#999;word-break:break-word;"></p>
     </div>
   </div>
 
@@ -737,7 +742,6 @@
   // ── Pay period state ──
   let currentOffset = 0;
   let payPeriod = null;
-  let submitTimedOut = false;
 
   // ── Draft storage (localStorage) ──
   function getDraftKey(staffName, weekEnding, prefix) {
@@ -756,7 +760,23 @@
       localStorage.setItem(getDraftKey(staffName, weekEnding, prefix), JSON.stringify(draft));
       showDraftStatus("Draft saved");
     } catch(e) {}
+
+    // Don't push an empty draft to the server — it must never overwrite a
+    // populated server-side draft (mirrors the server-side guard).
+    if (isDraftEmpty(draft)) return;
     debouncedServerSave(prefix);
+  }
+
+  // Mirror of the server isDraftEmpty: no day times entered + no high-risk hours.
+  function isDraftEmpty(draft) {
+    if (!draft) return true;
+    for (var i = 0; i < DAYS.length; i++) {
+      var d = draft[DAYS[i].key];
+      if (d && (d.startH || d.startM || d.endH || d.endM)) return false;
+    }
+    var hr = parseFloat(draft.highRiskHours);
+    if (hr && hr > 0) return false;
+    return true;
   }
 
   function loadDraft(prefix) {
@@ -1307,7 +1327,7 @@
   function round2(n) { return Math.round(n * 100) / 100; }
 
   function updateTotals(prefix) {
-    var totalRaw = 0, totalBreaks = 0, totalOrd = 0, totalOT = 0;
+    var totalRaw = 0, totalBreaks = 0, totalOrd = 0, totalOT = 0, totalOT1 = 0, totalOT2 = 0;
     var hasAny = false;
 
     DAYS.forEach(function(day) {
@@ -1319,10 +1339,13 @@
       var raw = calcRawHours(start, end);
       var breakHrs = raw > 5 ? 0.5 : 0;
       var worked = raw - breakHrs;
+      var ot = worked > 8.5 ? worked - 8.5 : 0;
       totalRaw += raw;
       totalBreaks += breakHrs;
       totalOrd += worked > 8.5 ? 8.5 : worked;
-      totalOT += worked > 8.5 ? worked - 8.5 : 0;
+      totalOT += ot;
+      totalOT1 += Math.min(ot, 2);
+      totalOT2 += Math.max(ot - 2, 0);
     });
 
     var section = document.getElementById(prefix + "_totalsSection");
@@ -1332,6 +1355,14 @@
     document.getElementById(prefix + "_totalBreaks").textContent = round2(totalBreaks).toFixed(2);
     document.getElementById(prefix + "_totalOrd").textContent = round2(totalOrd).toFixed(2);
     document.getElementById(prefix + "_totalOT").textContent = round2(totalOT).toFixed(2);
+
+    // Cosmetic OT split (1.5x first 2h/day, 2x after). Server is authoritative.
+    var splitEl = document.getElementById(prefix + "_otSplit");
+    if (splitEl) {
+      splitEl.textContent = totalOT > 0
+        ? round2(totalOT1).toFixed(2) + " @1.5× + " + round2(totalOT2).toFixed(2) + " @2×"
+        : "";
+    }
   }
 
   function clearWeekData(prefix) {
@@ -1522,6 +1553,22 @@
     window.scrollTo(0, 0);
   }
 
+  // Sum a week's overtime into the 1.5x (first 2h/day) / 2x (after) split.
+  function weekOvertimeSplit(prefix) {
+    var ot1 = 0, ot2 = 0;
+    DAYS.forEach(function(day) {
+      var start = getTime(prefix, day.key, "Start");
+      var end = getTime(prefix, day.key, "End");
+      if (!start || !end) return;
+      var raw = calcRawHours(start, end);
+      var worked = raw - (raw > 5 ? 0.5 : 0);
+      var ot = worked > 8.5 ? worked - 8.5 : 0;
+      ot1 += Math.min(ot, 2);
+      ot2 += Math.max(ot - 2, 0);
+    });
+    return { ot1: round2(ot1), ot2: round2(ot2) };
+  }
+
   function buildWeekPreview(prefix, daysContainer, totalsPrefix) {
     var container = document.getElementById(daysContainer);
     container.innerHTML = "<h3>" + (prefix === "w1" ? "Week 1" : "Week 2") + " — Hours by Day</h3>";
@@ -1551,7 +1598,14 @@
 
     // Totals
     document.getElementById(totalsPrefix + "Ord").textContent = document.getElementById(prefix + "_totalOrd").textContent + " hrs";
-    document.getElementById(totalsPrefix + "OT").textContent = document.getElementById(prefix + "_totalOT").textContent + " hrs";
+
+    var otText = document.getElementById(prefix + "_totalOT").textContent + " hrs";
+    var otSplit = weekOvertimeSplit(prefix);
+    if (otSplit.ot1 + otSplit.ot2 > 0) {
+      otText += " (" + otSplit.ot1.toFixed(2) + " @1.5× + " + otSplit.ot2.toFixed(2) + " @2×)";
+    }
+    document.getElementById(totalsPrefix + "OT").textContent = otText;
+
     document.getElementById(totalsPrefix + "Breaks").textContent = document.getElementById(prefix + "_totalBreaks").textContent + " hrs";
 
     var hr = parseFloat(document.getElementById(prefix + "_highRiskHours").value) || 0;
@@ -1633,30 +1687,34 @@
     })
     .then(function(resp) {
       return resp.text().then(function(text) {
-        try {
-          var data = JSON.parse(text);
-          if (data.success === false) {
-            alert(data.error || "Submission failed. Please check your email address.");
-            btn.disabled = false;
-            btn.innerHTML = '&#10003; Confirm & Submit';
-            return;
-          }
-        } catch(e) {
-          // Couldn't parse — likely opaque or HTML response, treat as success
+        var data = null;
+        try { data = JSON.parse(text); } catch (e) {}
+
+        // The ONLY success path: the server explicitly confirmed {success:true}.
+        if (data && data.success === true) {
+          onSuccess(payload);
+          return;
         }
-        onSuccess(payload);
+
+        // Server explicitly rejected (e.g. email not recognised) — show its reason.
+        if (data && data.success === false) {
+          onSubmitFailed(payload, data.error || "The server could not accept your timesheet.",
+            "HTTP " + resp.status + " · " + truncate(text, 300));
+          return;
+        }
+
+        // 200 OK but unparseable / not our JSON (a Google login or HTML error page).
+        // The old code treated this as success — that's the May silent-loss bug. Fail safe.
+        onSubmitFailed(payload, null,
+          "HTTP " + resp.status + " · unexpected response · " + truncate(text, 300));
       });
     })
     .catch(function(err) {
-      // Network error — try no-cors as fallback
-      fetch(SCRIPT_URL, {
-        method: "POST",
-        mode: "no-cors",
-        headers: { "Content-Type": "text/plain" },
-        body: JSON.stringify(payload)
-      })
-      .then(function() { onSuccess(payload); })
-      .catch(function() { onWarning(); });
+      // Network / CORS error. The old code blind-fired a no-cors POST and called
+      // onSuccess regardless — an opaque response confirms nothing. Fail safe:
+      // keep drafts, offer the mailto backup.
+      onSubmitFailed(payload, null,
+        "Network error · " + (err && err.message ? err.message : "request failed"));
     });
   }
 
@@ -1694,10 +1752,75 @@
     dl.innerHTML = html;
   }
 
-  function onWarning() {
+  // Submission could not be CONFIRMED. Keep drafts, show a calm data-safe
+  // message, and offer a pre-filled email to Paul as a backup. Never clears hours.
+  function onSubmitFailed(payload, serverMsg, detail) {
+    var btn = document.getElementById("confirmBtn");
+    btn.disabled = false;
+    btn.innerHTML = '&#10003; Confirm & Submit';
+
+    document.getElementById("warnMailLink").href = buildMailtoHref(payload);
+    document.getElementById("warnMsg").textContent = serverMsg ||
+      "We couldn't confirm your timesheet was received. Your hours are saved on this device — nothing has been lost.";
+    document.getElementById("warnDetail").textContent = detail ? ("Details: " + detail) : "";
+
     document.getElementById("previewView").style.display = "none";
+    document.getElementById("formView").style.display = "none";
+    document.getElementById("draftSavedView").style.display = "none";
+    document.getElementById("successView").style.display = "none";
     document.getElementById("warningView").style.display = "block";
-    submitTimedOut = true;
+    window.scrollTo(0, 0);
+  }
+
+  function truncate(s, n) {
+    s = String(s == null ? "" : s);
+    return s.length > n ? s.substring(0, n) + "…" : s;
+  }
+
+  // Builds a mailto: link to Paul, pre-filled with the entered hours, so a
+  // failed submit never strands a staffer's timesheet.
+  function buildMailtoHref(payload) {
+    var managerEmail = "paul@perfectionservices.com.au";
+    var who = payload.staffEmail || getStaffName();
+    var subject = "Timesheet (backup) — " + who;
+    if (payPeriod) subject += " — " + fmtDateShort(payPeriod.fortnightStart) + " to " + fmtDateShort(payPeriod.fortnightEnd);
+
+    var lines = [];
+    lines.push("Sending my hours by email as a backup — the app couldn't confirm it received my timesheet.");
+    lines.push("");
+    lines.push("Staff: " + who);
+    if (payPeriod) lines.push("Pay period: " + fmtDate(payPeriod.fortnightStart) + " to " + fmtDate(payPeriod.fortnightEnd));
+    lines.push("");
+
+    (payload.weeks || []).forEach(function(wk) {
+      var hasData = DAYS.some(function(day) { return wk[day.key + "Start"] && wk[day.key + "End"]; });
+      if (!hasData) return;
+      lines.push("Week ending " + wk.weekEnding + ":");
+      DAYS.forEach(function(day) {
+        var s = wk[day.key + "Start"], e = wk[day.key + "End"];
+        if (!s || !e) return;
+        var raw = calcRawHours(s, e);
+        var worked = raw - (raw > 5 ? 0.5 : 0);
+        var ord = worked > 8.5 ? 8.5 : round2(worked);
+        var ot = worked > 8.5 ? round2(worked - 8.5) : 0;
+        lines.push("  " + day.name + ": " + fmtTime(s) + " - " + fmtTime(e) +
+          "  (ordinary " + ord.toFixed(2) + ", overtime " + ot.toFixed(2) + ")");
+      });
+      if (wk.highRiskHours) lines.push("  High risk hours: " + wk.highRiskHours);
+      lines.push("");
+    });
+
+    if (payload.correction) {
+      lines.push("Correction — week ending " + payload.correction.weekEnding + ", " +
+        payload.correction.day + ": " + fmtTime(payload.correction.start) + " - " + fmtTime(payload.correction.end));
+      lines.push("");
+    }
+    if (payload.unavailableDays) lines.push("Upcoming unavailable: " + payload.unavailableDays);
+    if (payload.generalNotes) lines.push("Notes: " + payload.generalNotes);
+
+    return "mailto:" + managerEmail +
+      "?subject=" + encodeURIComponent(subject) +
+      "&body=" + encodeURIComponent(lines.join("\n"));
   }
 
   function retrySubmit() {
