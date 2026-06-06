@@ -1390,6 +1390,8 @@ function buildCurrentFortnight(ss) {
     bar(3, "Totals to pay:  " + round2(tot.ord).toFixed(2) + " ordinary   ·   " + round2(tot.ot1 + tot.ot2).toFixed(2) +
            " OT (" + round2(tot.ot1).toFixed(2) + " @1.5× / " + round2(tot.ot2).toFixed(2) + " @2×)   ·   " +
            round2(tot.hr).toFixed(2) + " high-risk", "#EDE7F6", "#333", 11);
+    sheet.getRange(4, 1).setValue("⚠ CALCULATED SHEET — DO NOT EDIT. Rebuilds automatically on every submission (and via Timesheets → Refresh This Fortnight).")
+      .setFontColor("#C0392B").setFontWeight("bold").setFontSize(10);
 
     var TH = ["Name", "Status", "Wk1 hrs", "Wk2 hrs", "Total Ord", "OT 1.5x", "OT 2x", "High Risk", "Flags"];
     sheet.getRange(5, 1, 1, COLS).setValues([TH]).setFontWeight("bold").setBackground("#6B3FA0").setFontColor("#FFF");
