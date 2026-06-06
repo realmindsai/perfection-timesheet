@@ -118,6 +118,7 @@ const DRAFTS_SHEET = "Drafts";
 const SUBMISSION_LOG_SHEET = "Submission Log";
 const DRAFT_HISTORY_SHEET = "Draft History";
 const CURRENT_SHEET = "This Fortnight";
+const CALC_SHEET_NOTE = "⚠ CALCULATED SHEET — DO NOT EDIT.\nThis tab is wiped and rebuilt automatically on every timesheet submission; any manual changes will be lost.";
 
 const DAYS = ["fri", "sat", "sun", "mon", "tue", "wed", "thu"];
 const DAYS_TITLE = ["Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Thu"];
@@ -875,6 +876,7 @@ function updatePaySummary(ss) {
     .setBackground("#6B3FA0")
     .setFontColor("#FFFFFF");
   summary.setFrozenRows(1);
+  summary.getRange("A1").setNote(CALC_SHEET_NOTE);
 
   const responses = ss.getSheetByName(SHEET_NAME);
   if (!responses) return;
@@ -1075,6 +1077,7 @@ function updateFortnightSummary(ss) {
     .setBackground("#6B3FA0")
     .setFontColor("#FFFFFF");
   fnSheet.setFrozenRows(1);
+  fnSheet.getRange("A1").setNote(CALC_SHEET_NOTE);
 
   if (outputRows.length > 0) {
     fnSheet.getRange(2, 1, outputRows.length, fnHeaders.length).setValues(outputRows);
