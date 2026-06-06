@@ -1340,9 +1340,11 @@ function buildCurrentFortnight(ss) {
       }
     }
 
-    // Every staff member + any extra submitters
-    var names = getStaffList().map(function(s) { return s.name; });
-    for (var bn in byPerson) if (names.indexOf(bn) === -1) names.push(bn);
+    // Every staff member + any extra submitters (de-duped by name, defensively)
+    var rawNames = getStaffList().map(function(s) { return s.name; });
+    for (var bn in byPerson) if (rawNames.indexOf(bn) === -1) rawNames.push(bn);
+    var names = [], seen = {};
+    rawNames.forEach(function(n) { var k = String(n).trim().toLowerCase(); if (k && !seen[k]) { seen[k] = 1; names.push(n); } });
 
     var rows = [], tot = { ord: 0, ot1: 0, ot2: 0, hr: 0 }, nIn = 0, nPart = 0, nOut = 0, outNames = [];
     names.forEach(function(name) {
