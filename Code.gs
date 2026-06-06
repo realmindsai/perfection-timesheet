@@ -31,6 +31,7 @@ function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu("Timesheets")
     .addItem("Send timesheet links", "sendTimesheetLinks")
+    .addItem("Refresh This Fortnight", "buildCurrentFortnight")
     .addToUi();
 }
 
@@ -116,6 +117,7 @@ const SETTINGS_SHEET = "Settings";
 const DRAFTS_SHEET = "Drafts";
 const SUBMISSION_LOG_SHEET = "Submission Log";
 const DRAFT_HISTORY_SHEET = "Draft History";
+const CURRENT_SHEET = "This Fortnight";
 
 const DAYS = ["fri", "sat", "sun", "mon", "tue", "wed", "thu"];
 const DAYS_TITLE = ["Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Thu"];
@@ -331,6 +333,7 @@ function processV1(formData) {
   sheet.appendRow(row);
   updatePaySummary(ss);
   updateFortnightSummary(ss);
+  buildCurrentFortnight(ss);
 
   return {
     success: true,
@@ -374,6 +377,7 @@ function processV2(formData) {
 
   updatePaySummary(ss);
   updateFortnightSummary(ss);
+  buildCurrentFortnight(ss);
 
   // Build summary from first week for response
   const primary = results[0] || {};
@@ -1283,6 +1287,129 @@ function groupIntoFortnights(personWeeks, cycleStart) {
   // Sort buckets by number and return
   const sortedKeys = Object.keys(buckets).map(Number).sort(function(a, b) { return a - b; });
   return sortedKeys.map(function(k) { return buckets[k]; });
+}
+
+// ---------------------------------------------------------------------------
+// "This Fortnight" dashboard — payday-focused current-period view for Paul.
+// Pay runs Thursday night (last day of the fortnight); this shows who's in,
+// who's still out (chase list), and the totals to pay. Rebuilds on each submit.
+// ---------------------------------------------------------------------------
+
+/**
+ * Rebuilds the "This Fortnight" tab: every staff member (joined from Staff List)
+ * with their status for the CURRENT fortnight — Complete / Partial / Not in —
+ * sorted action-items first, with a ready-to-pay banner and totals. Never throws
+ * (wrapped) so it can't block a submission.
+ */
+function buildCurrentFortnight(ss) {
+  try {
+    ss = ss || SpreadsheetApp.getActiveSpreadsheet();
+    var tz = Session.getScriptTimeZone(), msPerDay = 86400000;
+
+    // Current fortnight window (same bucketing as getPayPeriod)
+    var cycleStart = getCycleStart();
+    var today = new Date();
+    var todayMid = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    var cycleMid = new Date(cycleStart.getFullYear(), cycleStart.getMonth(), cycleStart.getDate());
+    var bucket = Math.floor(Math.round((todayMid - cycleMid) / msPerDay) / 14);
+    var fnStart = new Date(cycleStart); fnStart.setDate(fnStart.getDate() + bucket * 14);
+    var fnEnd = new Date(fnStart); fnEnd.setDate(fnEnd.getDate() + 13);
+    var w1End = new Date(fnStart); w1End.setDate(w1End.getDate() + 6);
+    var w1EndStr = formatDate(w1End), w2EndStr = formatDate(fnEnd);
+    var daysToPay = Math.round((new Date(fnEnd.getFullYear(), fnEnd.getMonth(), fnEnd.getDate()) - todayMid) / msPerDay);
+
+    // Gather current-fortnight submissions per person (corrections merged)
+    var byPerson = {};
+    var responses = ss.getSheetByName(SHEET_NAME);
+    if (responses) {
+      var data = responses.getDataRange().getValues();
+      if (data.length >= 2) {
+        var hdr = data[0], colIdx = buildColumnIndex(hdr), subs = {}, corrs = {};
+        for (var i = 1; i < data.length; i++) {
+          var nm = data[i][1];
+          var t = colIdx.type >= 0 ? data[i][colIdx.type] : "SUBMISSION";
+          if (t === "CORRECTION") (corrs[nm] = corrs[nm] || []).push(extractCorrectionData(data[i], hdr, colIdx));
+          else (subs[nm] = subs[nm] || []).push(extractSubmissionData(data[i], colIdx));
+        }
+        for (var cn in corrs) if (subs[cn]) corrs[cn].forEach(function(c) { applyCorrectionToSubmissions(subs[cn], c); });
+        for (var sn in subs) subs[sn].forEach(function(s) {
+          var we = normaliseWeekEnding(s.weekEnding);
+          if (we === w1EndStr) (byPerson[sn] = byPerson[sn] || {}).w1 = s;
+          else if (we === w2EndStr) (byPerson[sn] = byPerson[sn] || {}).w2 = s;
+        });
+      }
+    }
+
+    // Every staff member + any extra submitters
+    var names = getStaffList().map(function(s) { return s.name; });
+    for (var bn in byPerson) if (names.indexOf(bn) === -1) names.push(bn);
+
+    var rows = [], tot = { ord: 0, ot1: 0, ot2: 0, hr: 0 }, nIn = 0, nPart = 0, nOut = 0, outNames = [];
+    names.forEach(function(name) {
+      var p = byPerson[name] || {}, w1 = p.w1, w2 = p.w2, hasW1 = !!w1, hasW2 = !!w2;
+      var est = (w1 && w1.isEstimate === "Y") || (w2 && w2.isEstimate === "Y");
+      var status, sort;
+      if (hasW1 && hasW2) { status = est ? "Complete (est)" : "Complete"; sort = 3; nIn++; }
+      else if (hasW1 || hasW2) { status = "Partial"; sort = 2; nPart++; outNames.push(name + " (part)"); }
+      else { status = "Not in"; sort = 1; nOut++; outNames.push(name); }
+      var ord = round2((w1 ? w1.totalOrdinary : 0) + (w2 ? w2.totalOrdinary : 0));
+      var ot1 = round2((w1 ? (w1.totalOvertime1 || 0) : 0) + (w2 ? (w2.totalOvertime1 || 0) : 0));
+      var ot2 = round2((w1 ? (w1.totalOvertime2 || 0) : 0) + (w2 ? (w2.totalOvertime2 || 0) : 0));
+      var hr = round2((w1 ? w1.highRiskHours : 0) + (w2 ? w2.highRiskHours : 0));
+      if (hasW1 || hasW2) { tot.ord += ord; tot.ot1 += ot1; tot.ot2 += ot2; tot.hr += hr; }
+      var flags = [];
+      if ((w1 ? (w1.totalOrdinary + w1.totalOvertime) : 0) > 45 || (w2 ? (w2.totalOrdinary + w2.totalOvertime) : 0) > 45) flags.push(">45h/wk");
+      if (est) flags.push("estimate");
+      rows.push([name, status,
+        hasW1 ? round2(w1.totalOrdinary + w1.totalOvertime) : "",
+        hasW2 ? round2(w2.totalOrdinary + w2.totalOvertime) : "",
+        (hasW1 || hasW2) ? ord : "", (hasW1 || hasW2) ? ot1 : "", (hasW1 || hasW2) ? ot2 : "",
+        (hasW1 || hasW2) ? hr : "", flags.join(", "), sort]);
+    });
+    rows.sort(function(a, b) { return a[9] - b[9] || (a[0] < b[0] ? -1 : 1); });
+    rows.forEach(function(r) { r.pop(); });
+
+    // Write the sheet (no merges — banner text overflows a coloured row, robust to rebuilds)
+    var COLS = 9;
+    var sheet = ss.getSheetByName(CURRENT_SHEET) || ss.insertSheet(CURRENT_SHEET, 0);
+    sheet.clear();
+    var total = nIn + nPart + nOut, ready = (nOut === 0 && nPart === 0 && nIn > 0);
+    var range = Utilities.formatDate(fnStart, tz, "d MMM") + " → Thu " + Utilities.formatDate(fnEnd, tz, "d MMM yyyy");
+    var payWhen = daysToPay <= 0 ? "TODAY" : (daysToPay === 1 ? "tomorrow" : "in " + daysToPay + " days");
+
+    function bar(r, text, bg, fc, size) {
+      sheet.getRange(r, 1, 1, COLS).setBackground(bg);
+      sheet.getRange(r, 1).setValue(text).setFontWeight("bold").setFontColor(fc || "#FFF").setFontSize(size || 11).setWrap(false);
+    }
+    bar(1, "THIS FORTNIGHT  —  " + range + "      💰 PAYDAY: Thu " + Utilities.formatDate(fnEnd, tz, "d MMM") + " (" + payWhen + ")", "#6B3FA0", "#FFF", 13);
+    bar(2, ready ? ("✓ READY TO PAY — " + nIn + " of " + total + " submitted")
+                 : ("⚠ NOT READY — " + (nOut + nPart) + " still out: " + outNames.slice(0, 10).join(", ") + (outNames.length > 10 ? " …" : "")),
+        ready ? "#C6EFCE" : "#FFC7CE", "#222", 12);
+    bar(3, "Totals to pay:  " + round2(tot.ord).toFixed(2) + " ordinary   ·   " + round2(tot.ot1 + tot.ot2).toFixed(2) +
+           " OT (" + round2(tot.ot1).toFixed(2) + " @1.5× / " + round2(tot.ot2).toFixed(2) + " @2×)   ·   " +
+           round2(tot.hr).toFixed(2) + " high-risk", "#EDE7F6", "#333", 11);
+
+    var TH = ["Name", "Status", "Wk1 hrs", "Wk2 hrs", "Total Ord", "OT 1.5x", "OT 2x", "High Risk", "Flags"];
+    sheet.getRange(5, 1, 1, COLS).setValues([TH]).setFontWeight("bold").setBackground("#6B3FA0").setFontColor("#FFF");
+    if (rows.length) {
+      sheet.getRange(6, 1, rows.length, COLS).setValues(rows);
+      for (var r = 0; r < rows.length; r++) {
+        var st = rows[r][1], bg = st.indexOf("Complete") === 0 ? "#C6EFCE" : st === "Partial" ? "#FCD5B4" : st === "Not in" ? "#FFC7CE" : null;
+        if (st.indexOf("(est)") > -1) bg = "#FFEB9C";
+        if (bg) sheet.getRange(6 + r, 2).setBackground(bg);
+      }
+    }
+    var trow = 6 + rows.length;
+    sheet.getRange(trow, 1, 1, COLS).setValues([["TOTAL", nIn + "/" + total + " in", "", "", round2(tot.ord), round2(tot.ot1), round2(tot.ot2), round2(tot.hr), ""]])
+      .setFontWeight("bold").setBackground("#EDE7F6");
+    sheet.getRange(trow + 2, 1).setValue("Refreshed " + Utilities.formatDate(new Date(), tz, "EEE d MMM, h:mm a") + "  ·  rebuilds on every submission")
+      .setFontColor("#999").setFontSize(10);
+    sheet.setFrozenRows(5);
+    sheet.setColumnWidth(1, 150); sheet.setColumnWidth(2, 110); sheet.setColumnWidth(9, 170);
+    return { fortnight: range, in: nIn, partial: nPart, notIn: nOut };
+  } catch (e) {
+    return { error: String(e) };
+  }
 }
 
 // ---------------------------------------------------------------------------
